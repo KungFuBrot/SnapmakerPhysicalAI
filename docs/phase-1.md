@@ -85,10 +85,10 @@ Touchscreen nur einmal nötig ist. Es liegt nie im Repository.
 
 | Nr. | Paket | Status |
 |---|---|---|
-| 1.1 | Befehl `Jog` (relativer Schritt), Regeln für Schrittweite, Z-Untergrenze, Leerlauf | Code fertig, Tests noch nicht gelaufen |
-| 1.2 | `EmulatedMachine`: Bewegung in Echtzeit mit Vorschub, Referenzfahrt | Code fertig, Tests noch nicht gelaufen |
-| 1.3 | `SnapmakerHttpConnection` und Gerätesuche | Code fertig, Tests noch nicht gelaufen, am Gerät ungeprüft |
-| 1.4 | App: Verbinden, Freigabe, Referenzfahrt, Schritte, Fahrt auf Koordinaten, Stopp, Protokoll (Blazor) | Code fertig, baut, noch nie gestartet |
+| 1.1 | Befehl `Jog` (relativer Schritt), Regeln für Schrittweite, Z-Untergrenze, Leerlauf | Tests grün (GitHub Actions) |
+| 1.2 | `EmulatedMachine`: Bewegung in Echtzeit mit Vorschub, Referenzfahrt | Tests grün (GitHub Actions) |
+| 1.3 | `SnapmakerHttpConnection` und Gerätesuche | Tests grün (GitHub Actions), am Gerät ungeprüft |
+| 1.4 | App: Verbinden, Freigabe, Referenzfahrt, Schritte, Fahrt auf Koordinaten, Stopp, Protokoll (Blazor) | Sitzungslogik getestet (GitHub Actions); Blazor-Seite baut, noch nie gestartet |
 | 1.5 | 3D-Ansicht der Maschine | im Browser geprüft (gegen Ersatz-API, vor der Umstellung auf Blazor) |
 | 1.0 | Entscheidung: .NET-Programme auf dem Entwicklungsrechner ausführbar machen (siehe unten) | offen |
 | 1.6 | Erstinbetriebnahme am echten Gerät (Liste unten) | offen |
@@ -99,7 +99,8 @@ Touchscreen nur einmal nötig ist. Es liegt nie im Repository.
 
 Auf dem Entwicklungsrechner ist Windows "Smart App Control" eingeschaltet. Es blockiert jedes selbst gebaute
 .NET-Programm, auch `dotnet test` und die ältere CLI-Demo. Stand 16.11.2026: Die Lösung baut ohne Fehler,
-aber weder die Tests noch `Snapmaker.App` sind bisher gelaufen. Nur die Weboberfläche wurde im Browser geprüft.
+lokal läuft deshalb nichts. Die Tests laufen in GitHub Actions (40 von 40 grün auf dem Branch
+`phase-1-steuer-app`). `Snapmaker.App` selbst ist noch nie gestartet worden; nur die 3D-Ansicht wurde im Browser geprüft.
 Entschieden am 16.11.2026: Das Projekt bleibt bei C# mit Blazor. Wege, es zu starten: Smart App Control
 abschalten (lässt sich nur durch Neuinstallation von Windows wieder einschalten), in WSL oder auf einem
 anderen Rechner ausführen, oder vorerst nur die Tests über GitHub Actions laufen lassen.
