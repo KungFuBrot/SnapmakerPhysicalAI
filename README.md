@@ -4,8 +4,8 @@
 Snapmaker 2.0 A350T liegt, plant daraus einen Job (lasern, fräsen, drucken) und führt ihn aus.
 Dabei sitzt immer eine deterministische Sicherheitsschicht zwischen dem Agenten und der Maschine.
 
-> Status: **Phase 1 in Arbeit.** Steuer-App mit 3D-Emulation und WLAN-Verbindung sind geschrieben;
-> die Verbindung zum echten Gerät ist noch nicht an der Maschine erprobt. Erstes Ziel ist ein Mal-Bot
+> Status: **Phase 1 in Arbeit.** Die Steuer-App läuft in der Emulation; die WLAN-Verbindung zum echten Gerät
+> ist geschrieben und getestet, aber noch nicht an der Maschine erprobt. Erstes Ziel ist ein Mal-Bot
 > (Stift statt Laser), Kamera und KI folgen in späteren Phasen. Plan: [docs/roadmap.md](docs/roadmap.md).
 > Referenzprojekt, entwickelt in C# / .NET 10.
 
