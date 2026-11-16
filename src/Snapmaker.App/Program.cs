@@ -8,6 +8,9 @@ var builder = WebApplication.CreateBuilder(args);
 if (string.IsNullOrEmpty(builder.Configuration["urls"]))
     builder.WebHost.UseUrls("http://localhost:5350");
 
+// Auch bei "dotnet run" ohne Development-Umgebung die Skripte des Frameworks ausliefern (blazor.web.js).
+builder.WebHost.UseStaticWebAssets();
+
 builder.Services.AddRazorComponents().AddInteractiveServerComponents();
 builder.Services.AddSingleton(new HttpClient { Timeout = Timeout.InfiniteTimeSpan });
 builder.Services.AddSingleton(TokenStore.Default);

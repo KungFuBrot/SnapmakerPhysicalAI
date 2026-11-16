@@ -85,25 +85,20 @@ Touchscreen nur einmal nötig ist. Es liegt nie im Repository.
 
 | Nr. | Paket | Status |
 |---|---|---|
-| 1.1 | Befehl `Jog` (relativer Schritt), Regeln für Schrittweite, Z-Untergrenze, Leerlauf | Tests grün (GitHub Actions) |
-| 1.2 | `EmulatedMachine`: Bewegung in Echtzeit mit Vorschub, Referenzfahrt | Tests grün (GitHub Actions) |
-| 1.3 | `SnapmakerHttpConnection` und Gerätesuche | Tests grün (GitHub Actions), am Gerät ungeprüft |
-| 1.4 | App: Verbinden, Freigabe, Referenzfahrt, Schritte, Fahrt auf Koordinaten, Stopp, Protokoll (Blazor) | Sitzungslogik getestet (GitHub Actions); Blazor-Seite baut, noch nie gestartet |
-| 1.5 | 3D-Ansicht der Maschine | im Browser geprüft (gegen Ersatz-API, vor der Umstellung auf Blazor) |
-| 1.0 | Entscheidung: .NET-Programme auf dem Entwicklungsrechner ausführbar machen (siehe unten) | offen |
+| 1.1 | Befehl `Jog` (relativer Schritt), Regeln für Schrittweite, Z-Untergrenze, Leerlauf | fertig, Tests grün |
+| 1.2 | `EmulatedMachine`: Bewegung in Echtzeit mit Vorschub, Referenzfahrt | fertig, Tests grün |
+| 1.3 | `SnapmakerHttpConnection` und Gerätesuche | Tests grün, am Gerät ungeprüft |
+| 1.4 | App: Verbinden, Freigabe, Referenzfahrt, Schritte, Fahrt auf Koordinaten, Stopp, Protokoll (Blazor) | fertig, in der Emulation im Browser geprüft |
+| 1.5 | 3D-Ansicht der Maschine | fertig, im Browser geprüft (PC- und Handybreite) |
 | 1.6 | Erstinbetriebnahme am echten Gerät (Liste unten) | offen |
 | 1.7 | Arbeitsraum und Referenzposition nachmessen und ins Profil eintragen | offen |
 | 1.8 | PIN-Schutz, bevor die App im WLAN freigegeben wird (Smartphone) | offen |
 
-## Blocker: Smart App Control
+## Hinweis: Smart App Control
 
-Auf dem Entwicklungsrechner ist Windows "Smart App Control" eingeschaltet. Es blockiert jedes selbst gebaute
-.NET-Programm, auch `dotnet test` und die ältere CLI-Demo. Stand 16.11.2026: Die Lösung baut ohne Fehler,
-lokal läuft deshalb nichts. Die Tests laufen in GitHub Actions (40 von 40 grün auf dem Branch
-`phase-1-steuer-app`). `Snapmaker.App` selbst ist noch nie gestartet worden; nur die 3D-Ansicht wurde im Browser geprüft.
-Entschieden am 16.11.2026: Das Projekt bleibt bei C# mit Blazor. Wege, es zu starten: Smart App Control
-abschalten (lässt sich nur durch Neuinstallation von Windows wieder einschalten), in WSL oder auf einem
-anderen Rechner ausführen, oder vorerst nur die Tests über GitHub Actions laufen lassen.
+Windows "Smart App Control" blockiert selbst gebaute .NET-Programme ("An Application Control policy has blocked
+this file"). Auf dem Entwicklungsrechner ist es seit dem 16.11.2026 abgeschaltet; seitdem laufen Tests und App lokal.
+Auf einem anderen Rechner mit eingeschaltetem SAC lässt sich das Projekt bauen, aber nicht starten.
 
 ## Erstinbetriebnahme am echten Gerät
 
