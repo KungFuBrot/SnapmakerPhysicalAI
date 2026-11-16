@@ -20,6 +20,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Snapmaker.Core\Snapmaker.Core.csproj" />
+    <ProjectReference Include="..\..\src\Snapmaker.App\Snapmaker.App.csproj" />
   </ItemGroup>
 
 </Project>

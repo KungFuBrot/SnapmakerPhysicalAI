@@ -4,7 +4,9 @@
 Snapmaker 2.0 A350T liegt, plant daraus einen Job (lasern, fräsen, drucken) und führt ihn aus.
 Dabei sitzt immer eine deterministische Sicherheitsschicht zwischen dem Agenten und der Maschine.
 
-> Status: **Grundgerüst (M0)**. Kern, Sicherheitsschicht, Simulator und Tests stehen. Die Hardware-Anbindung folgt.
+> Status: **Phase 1 in Arbeit.** Steuer-App mit 3D-Emulation und WLAN-Verbindung sind geschrieben;
+> die Verbindung zum echten Gerät ist noch nicht an der Maschine erprobt. Erstes Ziel ist ein Mal-Bot
+> (Stift statt Laser), Kamera und KI folgen in späteren Phasen. Plan: [docs/roadmap.md](docs/roadmap.md).
 > Referenzprojekt, entwickelt in C# / .NET 10.
 
 ## Idee
@@ -26,10 +28,12 @@ Kamera ──► Wahrnehmung ──► Agent (LLM) ──► MachineCommand ─�
 
 | Pfad | Inhalt |
 |---|---|
-| `src/Snapmaker.Core` | Geometrie, Maschinenprofil, Befehle, `SafetyGuard`, `SafeMachine`, Simulator |
+| `src/Snapmaker.Core` | Geometrie, Maschinenprofil, Befehle, `SafetyGuard`, `SafeMachine`, Emulation, WLAN-Verbindung, Gerätesuche |
+| `src/Snapmaker.App` | Steuer-App (Blazor) für PC und Smartphone-Browser: Achsen verfahren, 3D-Ansicht, Freigabe und Stopp |
 | `src/Snapmaker.Cli` | Demo: Quadrat lasern im Simulator, unzulässiger Befehl wird gestoppt |
-| `tests/Snapmaker.Tests` | xUnit-Tests der Sicherheitsregeln |
-| `docs/roadmap.md` | Meilensteine M0 bis M5 |
+| `tests/Snapmaker.Tests` | xUnit-Tests der Sicherheitsregeln, der Emulation und der Verbindung (gegen eine nachgebaute Gegenstelle) |
+| `docs/roadmap.md` | Phasen 1 bis 5 und Ideensammlung |
+| `docs/phase-1.md` | Plan, Schutzregeln, WLAN-Schnittstelle und Erstinbetriebnahme für Phase 1 |
 
 ## Starten
 
@@ -38,8 +42,14 @@ dotnet test
 ```
 
 ```bash
-dotnet run --project src/Snapmaker.Cli
+dotnet run --project src/Snapmaker.App
 ```
+
+Danach `http://localhost:5350` öffnen und "Emulation" wählen. Vor dem ersten Verbinden mit dem echten Gerät
+die Liste "Erstinbetriebnahme" in [docs/phase-1.md](docs/phase-1.md) durchgehen.
+
+Hinweis für Windows: Ist "Smart App Control" eingeschaltet, blockiert Windows selbst gebaute .NET-Programme
+("An Application Control policy has blocked this file"). Dann lassen sich App und Tests auf diesem Rechner nicht starten.
 
 ## Zusammenspiel mit LlmHarness
 

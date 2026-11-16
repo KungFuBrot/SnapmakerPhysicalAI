@@ -15,28 +15,57 @@ public sealed record SafetyVerdict(bool Allowed, string Reason)
 /// </summary>
 public sealed class SafetyGuard(MachineProfile profile)
 {
+    // Toleranz für Rundung der gemeldeten Position, damit ein Schritt exakt bis an die Grenze erlaubt bleibt.
+    private const double Epsilon = 1e-6;
+
     public MachineProfile Profile { get; } = profile;
 
     public SafetyVerdict Evaluate(MachineState state, MachineCommand command) => command switch
     {
-        Home => SafetyVerdict.Ok,
         LaserOff => SafetyVerdict.Ok,
-        MoveTo move => CheckMove(state, move),
+        Home => CheckIdle(state) ?? SafetyVerdict.Ok,
+        MoveTo move => CheckMove(state, move.Target, move.FeedrateMmPerMin),
+        Jog jog => CheckJog(state, jog),
         LaserOn laser => CheckLaser(state, laser),
         _ => SafetyVerdict.Deny($"Unbekannter Befehl {command.GetType().Name}."),
     };
 
-    private SafetyVerdict CheckMove(MachineState state, MoveTo move)
+    private static SafetyVerdict? CheckIdle(MachineState state) =>
+        state.Activity == MachineActivity.Idle
+            ? null
+            : SafetyVerdict.Deny($"Maschine ist nicht im Leerlauf ({state.Activity}).");
+
+    private SafetyVerdict CheckJog(MachineState state, Jog jog)
     {
+        double max = Profile.MaxJogStepMm;
+        if (!double.IsFinite(jog.Dx) || !double.IsFinite(jog.Dy) || !double.IsFinite(jog.Dz))
+            return SafetyVerdict.Deny("Schritt enthält keinen gültigen Zahlenwert.");
+        if (jog.Distance < Epsilon)
+            return SafetyVerdict.Deny("Schritt hat die Länge 0.");
+        if (Math.Abs(jog.Dx) > max + Epsilon || Math.Abs(jog.Dy) > max + Epsilon || Math.Abs(jog.Dz) > max + Epsilon)
+            return SafetyVerdict.Deny($"Schritt ist größer als {max} mm je Achse.");
+        return CheckMove(state, jog.From(state.Position), jog.FeedrateMmPerMin);
+    }
+
+    private SafetyVerdict CheckMove(MachineState state, Position target, double feedrate)
+    {
+        if (CheckIdle(state) is { } busy)
+            return busy;
         if (!state.IsHomed)
             return SafetyVerdict.Deny("Maschine ist nicht referenziert. Zuerst Home ausführen.");
-        if (move.FeedrateMmPerMin <= 0 || move.FeedrateMmPerMin > Profile.MaxFeedrateMmPerMin)
+        if (!(feedrate > 0) || feedrate > Profile.MaxFeedrateMmPerMin)
             return SafetyVerdict.Deny(
-                $"Vorschub {move.FeedrateMmPerMin} mm/min liegt außerhalb von 0 bis {Profile.MaxFeedrateMmPerMin}.");
-        if (!Profile.VolumeFor(state.Toolhead).Contains(move.Target))
-            return SafetyVerdict.Deny($"Ziel {move.Target} liegt außerhalb des Arbeitsraums für {state.Toolhead}.");
+                $"Vorschub {feedrate} mm/min liegt außerhalb von 0 bis {Profile.MaxFeedrateMmPerMin}.");
+        if (!Profile.VolumeFor(state.Toolhead).Contains(Round(target)))
+            return SafetyVerdict.Deny($"Ziel {target} liegt außerhalb des Arbeitsraums für {state.Toolhead}.");
+        // Nach oben darf man die Sperrzone immer verlassen; hinein oder tiefer hinein nicht.
+        if (target.Z < Profile.MinZMm - Epsilon && target.Z < state.Position.Z - Epsilon)
+            return SafetyVerdict.Deny($"Ziel Z{target.Z:0.###} liegt unter der Z-Untergrenze von {Profile.MinZMm} mm.");
         return SafetyVerdict.Ok;
     }
+
+    private static Position Round(Position p) =>
+        new(Math.Round(p.X, 4), Math.Round(p.Y, 4), Math.Round(p.Z, 4));
 
     private SafetyVerdict CheckLaser(MachineState state, LaserOn laser)
     {
