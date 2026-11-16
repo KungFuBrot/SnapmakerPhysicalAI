@@ -411,6 +411,13 @@ public sealed class MachineSession(HttpClient http, TokenStore tokens) : IAsyncD
             {
                 var state = await real.TryGetStateAsync(ct);
                 errors = 0;
+                bool justConfirmed = state is not null && !confirmed;
+                if (justConfirmed)
+                {
+                    // Token sichern, bevor die Verbindung als bestätigt gilt: Wer "verbunden" sieht, findet es vor.
+                    confirmed = true;
+                    tokens.Set(host, real.Token);
+                }
                 lock (_lock)
                 {
                     if (_real != real)
@@ -418,12 +425,8 @@ public sealed class MachineSession(HttpClient http, TokenStore tokens) : IAsyncD
                     _lastRealState = state ?? _lastRealState;
                     _link = state is null ? "waiting" : "connected";
                 }
-                if (state is not null && !confirmed)
-                {
-                    confirmed = true;
-                    tokens.Set(host, real.Token);
+                if (justConfirmed)
                     Log("info", "Verbindung bestätigt. Bewegung ist gesperrt, bis sie freigegeben wird.");
-                }
             }
             catch (OperationCanceledException)
             {
