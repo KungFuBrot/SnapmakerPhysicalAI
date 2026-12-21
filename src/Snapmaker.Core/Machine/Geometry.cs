@@ -5,6 +5,12 @@ public readonly record struct Position(double X, double Y, double Z)
 {
     public static Position Origin { get; } = new(0, 0, 0);
 
+    public double DistanceTo(Position other)
+    {
+        double dx = other.X - X, dy = other.Y - Y, dz = other.Z - Z;
+        return Math.Sqrt(dx * dx + dy * dy + dz * dz);
+    }
+
     public override string ToString() => $"X{X:0.###} Y{Y:0.###} Z{Z:0.###}";
 }
 

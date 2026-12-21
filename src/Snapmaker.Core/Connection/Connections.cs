@@ -61,6 +61,7 @@ public sealed class SimulatedMachine(Toolhead toolhead = Toolhead.Laser, bool en
         {
             Home => _state with { IsHomed = true, Position = Position.Origin },
             MoveTo m => _state with { Position = m.Target },
+            Jog j => _state with { Position = j.From(_state.Position) },
             LaserOn l => _state with { LaserPowerPercent = l.PowerPercent },
             LaserOff => _state with { LaserPowerPercent = 0 },
             _ => _state,
