@@ -1,0 +1,373 @@
+@page "/"
+@implements IAsyncDisposable
+@inject MachineSession Session
+@inject IJSRuntime Js
+
+<main>
+    <section id="view" aria-label="3D-Ansicht der Maschine">
+        <canvas id="scene" @ref="_canvas"></canvas>
+        <div id="view-note">@_viewNote</div>
+        <div id="view-mode" class="badge @ModeKind">@ModeText</div>
+    </section>
+
+    <aside id="panel">
+        <header>
+            <h1>Snapmaker Steuerung</h1>
+            <span id="link" class="badge @LinkKind">@LinkText</span>
+        </header>
+
+        <div id="warnings" role="alert">
+            @foreach (var warning in _snapshot?.Warnings ?? [])
+            {
+                <div>@warning</div>
+            }
+            @if (_lastError is not null)
+            {
+                <div>@_lastError</div>
+            }
+        </div>
+
+        <section>
+            <h2>Verbindung</h2>
+            <div class="row">
+                <button id="connect-emulator" @onclick="ConnectEmulatorAsync">Emulation</button>
+                <button id="disconnect" class="quiet" @onclick="DisconnectAsync">Trennen</button>
+            </div>
+            <div class="row">
+                <input id="host" placeholder="IP des Snapmaker" aria-label="IP des Snapmaker" autocomplete="off" @bind="_host">
+                <button id="discover" class="quiet" disabled="@_searching" @onclick="DiscoverAsync">Suchen</button>
+                <button id="connect-real" @onclick="ConnectRealAsync">Verbinden</button>
+            </div>
+            <div id="found">
+                @_searchNote
+                @foreach (var machine in _found)
+                {
+                    <button class="quiet" @onclick="() => _host = machine.Address">
+                        @machine.Name · @machine.Address@(machine.Status is null ? "" : " · " + machine.Status)
+                    </button>
+                }
+            </div>
+        </section>
+
+        <section>
+            <h2>Position</h2>
+            <div class="coords">
+                <div><span>X</span><b id="pos-x">@Format(State?.X)</b></div>
+                <div><span>Y</span><b id="pos-y">@Format(State?.Y)</b></div>
+                <div><span>Z</span><b id="pos-z">@Format(State?.Z)</b></div>
+            </div>
+            <div class="facts">
+                <span id="homed" class="badge @(Homed ? "ok" : "warn")">@(Homed ? "referenziert" : "nicht referenziert")</span>
+                <span id="toolhead" class="badge">@ToolheadText</span>
+                <span id="activity" class="badge @ActivityKind">@ActivityText</span>
+            </div>
+        </section>
+
+        <section>
+            <h2>Freigabe</h2>
+            <div class="row">
+                <label class="switch">
+                    <input type="checkbox" id="armed" checked="@Armed" disabled="@(!Connected)" @onchange="SetArmed">
+                    <span>Bewegung freigeben</span>
+                </label>
+                <button id="stop" class="stop" @onclick="Stop">STOPP</button>
+            </div>
+        </section>
+
+        <section id="motion">
+            <h2>Verfahren</h2>
+            <div class="row">
+                <div class="segmented" id="steps" role="group" aria-label="Schrittweite in mm">
+                    @foreach (var size in StepSizes)
+                    {
+                        <button class="@(size == _step ? "on" : "")" @onclick="() => _step = size">
+                            @size.ToString(German)
+                        </button>
+                    }
+                </div>
+                <label class="field">Vorschub<input id="feed" type="number" min="1" step="100" @bind="_feed"><small>mm/min</small></label>
+            </div>
+            <div class="jog">
+                <div class="pad">
+                    <button style="grid-area:n" disabled="@(!CanJog)" @onclick="() => JogAsync(0, 1, 0)">Y+</button>
+                    <button style="grid-area:w" disabled="@(!CanJog)" @onclick="() => JogAsync(-1, 0, 0)">X−</button>
+                    <button id="home" style="grid-area:c" title="Referenzfahrt" disabled="@(!CanMove)" @onclick="HomeAsync">Home</button>
+                    <button style="grid-area:e" disabled="@(!CanJog)" @onclick="() => JogAsync(1, 0, 0)">X+</button>
+                    <button style="grid-area:s" disabled="@(!CanJog)" @onclick="() => JogAsync(0, -1, 0)">Y−</button>
+                </div>
+                <div class="zpad">
+                    <button disabled="@(!CanJog)" @onclick="() => JogAsync(0, 0, 1)">Z+</button>
+                    <button disabled="@(!CanJog)" @onclick="() => JogAsync(0, 0, -1)">Z−</button>
+                </div>
+            </div>
+            <p class="hint">X bewegt den Kopf, Y das Bett, Z den Querträger.</p>
+        </section>
+
+        <section>
+            <h2>Fahrt auf Koordinaten</h2>
+            <div class="row">
+                <label class="field">X<input id="goto-x" type="number" step="1" @bind="_gotoX"></label>
+                <label class="field">Y<input id="goto-y" type="number" step="1" @bind="_gotoY"></label>
+                <label class="field">Z<input id="goto-z" type="number" step="1" @bind="_gotoZ"></label>
+                <button id="goto" disabled="@(!CanJog)" @onclick="GotoAsync">Fahren</button>
+            </div>
+        </section>
+
+        <section>
+            <h2>Grenzen</h2>
+            <div class="row">
+                <label class="field">Z-Untergrenze
+                    <input id="min-z" type="number" min="0" step="1"
+                           value="@((_minZEdit ?? Limits?.MinZ ?? 0).ToString(CultureInfo.InvariantCulture))"
+                           @oninput="e => _minZEdit = Parse(e.Value)">
+                    <small>mm</small>
+                </label>
+                <button id="set-min-z" class="quiet" @onclick="SetMinZ">Setzen</button>
+            </div>
+            @if (Limits is { } l)
+            {
+                <p class="hint">
+                    Arbeitsraum X 0–@l.X, Y 0–@l.Y, Z 0–@l.Z mm · höchstens @l.MaxStep mm je Schritt · höchstens @l.MaxFeedrate mm/min
+                </p>
+            }
+        </section>
+
+        <section>
+            <h2>Protokoll</h2>
+            <ol id="log">
+                @foreach (var entry in (_snapshot?.Log ?? []).Reverse())
+                {
+                    <li class="@entry.Level"><time>@entry.Time.ToString("HH:mm:ss")</time>@entry.Text</li>
+                }
+            </ol>
+            <details>
+                <summary>Rohstatus der Maschine</summary>
+                <pre id="raw">@(_snapshot?.RawStatus ?? "–")</pre>
+            </details>
+        </section>
+    </aside>
+</main>
+
+@code {
+    private static readonly CultureInfo German = CultureInfo.GetCultureInfo("de-DE");
+    private static readonly double[] StepSizes = [0.1, 1, 10, 50];
+
+    private readonly CancellationTokenSource _closing = new();
+    private ElementReference _canvas;
+    private IJSObjectReference? _module;
+    private IJSObjectReference? _view;
+    private Snapshot? _snapshot;
+    private string _viewNote = "Ziehen: drehen · Rad: zoomen · Rechtsklick: schieben";
+    private string? _lastError;
+    private string _host = "";
+    private string? _searchNote;
+    private bool _searching;
+    private IReadOnlyList<DiscoveredMachine> _found = [];
+    private double _step = 1;
+    private double _feed = 1500;
+    private double? _gotoX, _gotoY, _gotoZ;
+    private double? _minZEdit;
+    private (double?, double?, double?, double, bool) _sentToView;
+
+    private StateDto? State => _snapshot?.State;
+    private LimitsDto? Limits => _snapshot?.Limits;
+    private bool Connected => _snapshot?.Link == "connected";
+    private bool Armed => _snapshot?.Armed == true;
+    private bool Homed => State?.Homed == true;
+    private bool CanMove => Connected && Armed && _snapshot?.Busy == false;
+    private bool CanJog => CanMove && Homed;
+
+    private string LinkText => _snapshot?.Link switch
+    {
+        "waiting" => "wartet auf Bestätigung",
+        "connected" => "verbunden",
+        "lost" => "Verbindung verloren",
+        _ => "getrennt",
+    };
+
+    private string LinkKind => _snapshot?.Link switch
+    {
+        "connected" => "ok",
+        "waiting" or "lost" => "warn",
+        _ => "",
+    };
+
+    private string ModeText => _snapshot?.Mode switch
+    {
+        "emulator" => "Emulation",
+        "snapmaker" => $"Echtes Gerät · {_snapshot.Host}",
+        _ => "nicht verbunden",
+    };
+
+    private string ModeKind => _snapshot?.Mode switch
+    {
+        "emulator" => "ok",
+        "snapmaker" => "bad",
+        _ => "",
+    };
+
+    private string ToolheadText => State?.Toolhead switch
+    {
+        null => "–",
+        "Printer3D" => "Druckkopf",
+        "Cnc" => "Fräse",
+        var other => other,
+    };
+
+    private string ActivityText => _snapshot?.Busy == true ? "fährt" : State?.Activity switch
+    {
+        null => "–",
+        "Idle" => "Leerlauf",
+        "Running" => "läuft",
+        "Paused" => "pausiert",
+        _ => "unbekannt",
+    };
+
+    private string ActivityKind => _snapshot?.Busy != true && State?.Activity == "Idle" ? "ok" : "warn";
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+            return;
+
+        try
+        {
+            _module = await Js.InvokeAsync<IJSObjectReference>("import", "./view.js");
+            _view = await _module.InvokeAsync<IJSObjectReference>("createView", _canvas);
+        }
+        catch (JSException ex)
+        {
+            // Ohne 3D-Ansicht (z. B. kein Internet für three.js) bleibt die Steuerung benutzbar.
+            _viewNote = "3D-Ansicht konnte nicht geladen werden: " + ex.Message;
+        }
+
+        _ = RefreshLoopAsync();
+    }
+
+    private async Task RefreshLoopAsync()
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(100));
+        try
+        {
+            do
+            {
+                await RefreshAsync();
+            }
+            while (await timer.WaitForNextTickAsync(_closing.Token));
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (JSDisconnectedException)
+        {
+            // Browser ist weg; die Maschine und andere Browser sind davon nicht betroffen.
+        }
+    }
+
+    private async Task RefreshAsync()
+    {
+        _snapshot = await Session.GetSnapshotAsync();
+        await InvokeAsync(StateHasChanged);
+
+        if (_view is null || State is null || Limits is null)
+            return;
+        var current = (State.X, State.Y, State.Z, Limits.MinZ, State.Homed);
+        if (current == _sentToView)
+            return;
+        _sentToView = current;
+        await _view.InvokeVoidAsync("update", State.X, State.Y, State.Z,
+            new { x = Limits.X, y = Limits.Y, z = Limits.Z, minZ = Limits.MinZ }, State.Homed);
+    }
+
+    private Task ConnectEmulatorAsync() => RunAsync(async () =>
+    {
+        await Session.ConnectEmulatorAsync();
+        return new CommandResult(true, "");
+    });
+
+    private Task ConnectRealAsync() => RunAsync(() => Session.ConnectSnapmakerAsync(_host));
+
+    private Task DisconnectAsync() => RunAsync(async () =>
+    {
+        await Session.DisconnectAsync();
+        return new CommandResult(true, "");
+    });
+
+    private async Task DiscoverAsync()
+    {
+        _searching = true;
+        _found = [];
+        _searchNote = "Suche läuft …";
+        try
+        {
+            _found = await SnapmakerDiscovery.FindAsync(TimeSpan.FromSeconds(3), _closing.Token);
+            _searchNote = _found.Count == 0 ? "Kein Snapmaker gefunden. IP von Hand eintragen." : null;
+        }
+        catch (Exception ex) when (ex is System.Net.Sockets.SocketException or OperationCanceledException)
+        {
+            _searchNote = "Suche fehlgeschlagen.";
+        }
+        finally
+        {
+            _searching = false;
+        }
+    }
+
+    private void SetArmed(ChangeEventArgs e) => Show(Session.SetArmed(e.Value is true));
+
+    private void Stop()
+    {
+        Session.Stop();
+        _lastError = null;
+    }
+
+    private Task HomeAsync() => RunAsync(Session.HomeAsync);
+
+    private Task JogAsync(int x, int y, int z) =>
+        RunAsync(() => Session.JogAsync(x * _step, y * _step, z * _step, _feed));
+
+    private Task GotoAsync() => RunAsync(() =>
+    {
+        if (State is not { X: { } x, Y: { } y, Z: { } z })
+            return Task.FromResult(new CommandResult(false, "Die Maschine meldet keine gültige Position."));
+        return Session.GotoAsync(_gotoX ?? x, _gotoY ?? y, _gotoZ ?? z, _feed);
+    });
+
+    private void SetMinZ()
+    {
+        if (_minZEdit is { } minZ)
+            Show(Session.SetMinZ(minZ));
+        _minZEdit = null;
+    }
+
+    private async Task RunAsync(Func<Task<CommandResult>> action)
+    {
+        _lastError = null;
+        Show(await action());
+    }
+
+    private void Show(CommandResult result) => _lastError = result.Ok ? null : result.Message;
+
+    private static string Format(double? value) => value?.ToString("0.00", German) ?? "–";
+
+    private static double? Parse(object? value) =>
+        double.TryParse(value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : null;
+
+    public async ValueTask DisposeAsync()
+    {
+        _closing.Cancel();
+        try
+        {
+            if (_view is not null)
+            {
+                await _view.InvokeVoidAsync("dispose");
+                await _view.DisposeAsync();
+            }
+            if (_module is not null)
+                await _module.DisposeAsync();
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+    }
+}
