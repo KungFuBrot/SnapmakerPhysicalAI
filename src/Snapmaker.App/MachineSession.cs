@@ -395,6 +395,11 @@ public sealed class MachineSession(HttpClient http, TokenStore tokens) : IAsyncD
         {
             return LockOut($"Verbindungsfehler: {ex.Message}");
         }
+        catch (Exception ex)
+        {
+            // Nach einem unerwarteten Fehler ist unklar, was die Maschine tut: lieber sperren.
+            return LockOut($"Unerwarteter Fehler: {ex.Message}");
+        }
         finally
         {
             Interlocked.Exchange(ref _busy, 0);
@@ -432,8 +437,10 @@ public sealed class MachineSession(HttpClient http, TokenStore tokens) : IAsyncD
             {
                 return;
             }
-            catch (MachineConnectionException ex)
+            catch (Exception ex)
             {
+                // Bewusst jeder Fehler: Endet diese Schleife, bleibt die Anzeige auf "verbunden" stehen,
+                // und niemand merkt, dass die Maschine nicht mehr überwacht wird.
                 if (++errors == 3)
                 {
                     lock (_lock)

@@ -121,10 +121,14 @@ public sealed class SnapmakerHttpConnection : IMachineConnection
         using var response = await SendAsync(HttpMethod.Post, "disconnect", Form(), StatusTimeout, ct);
     }
 
-    /// <summary>Liest die Statusantwort. Unbekannte oder fehlende Felder führen zum vorsichtigeren Wert.</summary>
+    /// <summary>
+    /// Liest die Statusantwort. Unbekannte oder fehlende Felder führen zum vorsichtigeren Wert.
+    /// Ist sie gar kein JSON-Objekt, zählt sie wie eine ausgebliebene Antwort.
+    /// </summary>
     public static MachineState ParseStatus(string json, Toolhead fallbackToolhead)
     {
-        using var doc = JsonDocument.Parse(json);
+        using var doc = TryParse(json)
+            ?? throw new MachineConnectionException("Die Statusantwort der Maschine ist unlesbar.");
         var root = doc.RootElement;
 
         var activity = GetString(root, "status")?.ToUpperInvariant() switch

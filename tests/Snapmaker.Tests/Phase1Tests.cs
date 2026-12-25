@@ -256,6 +256,56 @@ public class MachineSessionTests : IDisposable
         Assert.Contains(snapshot.Warnings, w => w.Contains("Soll/Ist"));
     }
 
+    [Theory]
+    [InlineData("""{"status":"IDLE",""")]
+    [InlineData("[]")]
+    [InlineData("<html>Busy</html>")]
+    public async Task Garbled_status_does_not_end_the_monitoring(string garbled)
+    {
+        var (session, fake) = await ConnectedAsync(new FakeSnapmaker { Homed = true });
+        await using var _ = session;
+        session.SetArmed(true);
+
+        // Hält der Ausfall an, gilt die Verbindung als verloren und die Bewegung ist gesperrt.
+        fake.GarbledStatus = garbled;
+        var snapshot = await WaitForLinkAsync(session, "lost");
+        Assert.False(snapshot.Armed);
+        Assert.Contains(snapshot.Warnings, w => w.Contains("verloren"));
+
+        // Danach wird weiter abgefragt: Die App findet von selbst zurück, gibt aber nicht von selbst frei.
+        fake.GarbledStatus = null;
+        fake.X = 77;
+        snapshot = await WaitForLinkAsync(session, "connected");
+        Assert.Equal(77, snapshot.State!.X);
+        Assert.False(snapshot.Armed);
+    }
+
+    [Fact]
+    public async Task Garbled_status_during_a_command_locks_movement()
+    {
+        var (session, fake) = await ConnectedAsync(new FakeSnapmaker { Homed = true });
+        await using var _ = session;
+        session.PollInterval = TimeSpan.FromMinutes(1); // nur der Fahrbefehl selbst soll fragen
+        await Task.Delay(60);
+        session.SetArmed(true);
+
+        fake.GarbledStatus = "[]";
+        var result = await session.JogAsync(0, 0, 1, 1500);
+
+        Assert.False(result.Ok);
+        Assert.False((await session.GetSnapshotAsync()).Armed);
+        Assert.Empty(fake.ReceivedCode);
+    }
+
+    private static async Task<Snapshot> WaitForLinkAsync(MachineSession session, string link)
+    {
+        for (int i = 0; i < 100 && (await session.GetSnapshotAsync()).Link != link; i++)
+            await Task.Delay(20);
+        var snapshot = await session.GetSnapshotAsync();
+        Assert.Equal(link, snapshot.Link);
+        return snapshot;
+    }
+
     [Fact]
     public async Task Goto_travels_in_steps_and_refuses_unreachable_targets()
     {

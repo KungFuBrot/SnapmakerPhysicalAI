@@ -28,6 +28,9 @@ public sealed partial class FakeSnapmaker : HttpMessageHandler
     /// <summary>Maschine nimmt Fahrbefehle an, bewegt sich aber nicht (falsche Koordinatenannahme o. Ä.).</summary>
     public bool IgnoreMoves { get; set; }
 
+    /// <summary>Statt des Zustands kommt dieser Text, z. B. eine abgeschnittene Antwort.</summary>
+    public string? GarbledStatus { get; set; }
+
     public List<string> ReceivedCode { get; } = [];
     public List<string> Requests { get; } = [];
 
@@ -64,6 +67,8 @@ public sealed partial class FakeSnapmaker : HttpMessageHandler
                     PendingConfirmations--;
                     return new HttpResponseMessage(HttpStatusCode.NoContent);
                 }
+                if (GarbledStatus is { } garbled)
+                    return Json(garbled);
                 return Json(string.Create(CultureInfo.InvariantCulture,
                     $$"""{"status":"{{Status}}","x":{{X}},"y":{{Y}},"z":{{Z}},"homed":{{(Homed ? "true" : "false")}},"offsetX":{{OffsetX}},"offsetY":0,"offsetZ":0,"toolHead":"TOOLHEAD_3DPRINTING_1"}"""));
 
