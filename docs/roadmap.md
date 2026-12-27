@@ -1,86 +1,85 @@
 # Roadmap
 
-Stand: 16.11.2026. Das Projekt wird in fünf Phasen umgesetzt. Jede Phase liefert etwas, das für sich benutzbar ist.
-Zielgerät ist ein Snapmaker 2.0 A350T.
+As of 2026-11-16. Five phases, each delivers something that is useful on its own. The target is a Snapmaker 2.0 A350T.
 
-| Phase | Ergebnis | Status |
+| Phase | Result | Status |
 |---|---|---|
-| 0 | Grundgerüst: typisierte Befehle, `SafetyGuard`, Simulator, Tests | fertig |
-| 1 | Steuer-App: Achsen und Bett bewegen, am echten Gerät und in einer visuellen Emulation | in Arbeit |
-| 2 | Mal-Bot: Stift halten, Bild in Bahnen umwandeln, fester Ablauf | geplant |
-| 3 | Stiftwechsel-System (sofern machbar) | geplant |
-| 4 | Kamera zur Auswertung und Überwachung | geplant |
-| 5 | Malen mit KI und Kamera | geplant |
+| 0 | Foundation: typed commands, `SafetyGuard`, simulator, tests | done |
+| 1 | Control app: move axes and bed, on the real device and in a visual emulation | in progress |
+| 2 | Drawing bot: hold a pen, turn a picture into paths, fixed procedure | planned |
+| 3 | Pen changer (if feasible) | planned |
+| 4 | Camera for evaluation and monitoring | planned |
+| 5 | Drawing with AI and camera | planned |
 
-## Phase 1 – Steuer-App mit Emulation
+## Phase 1: control app with emulation
 
-Details und Arbeitspakete: [phase-1.md](phase-1.md).
+Details and work packages: [phase-1.md](phase-1.md).
 
-- Eine App, in der sich X, Y (Bett) und Z bewegen lassen: Referenzfahrt, Schritte, Fahrt auf Koordinaten.
-- Zwei Ziele mit derselben Bedienung: der echte Snapmaker im WLAN und eine 3D-Emulation.
-- Oberstes Ziel: **Das echte Gerät darf nicht beschädigt werden.** Jede Bewegung läuft durch die Sicherheitsschicht.
+- One app that moves X, Y (bed) and Z: homing, steps, moving to coordinates.
+- Two targets with the same controls: the real Snapmaker over Wi-Fi and a 3D emulation.
+- First of all: **the real device must not be damaged.** Every movement goes through the safety layer.
 
-## Phase 2 – Mal-Bot mit festem Ablauf
+## Phase 2: drawing bot with a fixed procedure
 
-- Stifthalter konstruieren und drucken (siehe Ideen unten).
-- Neuer Werkzeugtyp `Pen` mit Befehlen `PenUp` / `PenDown` (Z-Höhen statt Laserleistung).
-- Papier-Kalibrierung: Ecken des Blatts anfahren, Stiftspitze auf Papierhöhe einmessen.
-- Bild umwandeln: Rasterbild → Linien (Konturen, Schraffur) oder direkt SVG → Bahnen → Befehlsliste.
-- Bahnen sortieren, damit Leerfahrten kurz bleiben.
-- Jeder Job läuft zuerst vollständig in der Emulation und zeigt dort das erwartete Bild, dann erst am Gerät.
-- Noch ohne Kamera und KI.
+- Design and print a pen holder (see the ideas below).
+- New tool type `Pen` with the commands `PenUp` and `PenDown` (Z heights instead of laser power).
+- Paper calibration: move to the corners of the sheet, measure the height of the pen tip on the paper.
+- Turn a picture into lines (outlines, hatching), or directly SVG → paths → list of commands.
+- Sort the paths, so that empty moves stay short.
+- Every job first runs completely in the emulation and shows the expected picture there.
+- No camera and no AI yet.
 
-## Phase 3 – Stiftwechsel
+## Phase 3: pen changer
 
-- Machbarkeit zuerst klären: Der Snapmaker hat keinen Werkzeugwechsler, der Wechsel muss rein über Achsbewegungen gehen.
-- Ansatz: Stiftmagazin am Rand des Betts, Halter mit Magnet- oder Klemmaufnahme, Abstreifen und Aufnehmen durch Fahrbewegung.
-- Befehl `ChangePen(slot)`; die Emulation kennt Magazinplätze und Sperrzonen.
-- Mehrfarbige Bilder: Bahnen je Farbe gruppieren.
+- Feasibility first: the Snapmaker has no tool changer, so it has to work with axis movements alone.
+- Idea: a pen magazine at the edge of the bed, a holder with a magnet or clamp, stripping and picking up by moving.
+- Command `ChangePen(slot)`. The emulation knows the slots and forbidden zones.
+- Pictures with several colours: group the paths by colour.
 
-## Phase 4 – Kamera
+## Phase 4: camera
 
-- Kamera über dem Arbeitsbereich (USB oder IP), Bild in der App.
-- Kalibrierung Kamerapixel ↔ Maschinenkoordinaten über ArUco-Marker (OpenCvSharp).
-- Auswertung: Blatt erkennen (Lage, Größe), Ergebnis nach dem Malen fotografieren, Soll/Ist vergleichen.
-- Überwachung: Bewegung stoppen, wenn etwas im Arbeitsraum liegt, das dort nicht hingehört.
+- Camera above the work area (USB or IP), picture in the app.
+- Calibration between camera pixels and machine coordinates with ArUco markers (OpenCvSharp).
+- Evaluation: find the sheet (position, size), photograph the result, compare it with the plan.
+- Monitoring: stop when something lies in the work area that does not belong there.
 
-## Phase 5 – Malen mit KI
+## Phase 5: drawing with AI
 
-- Agent auf Basis von [LlmHarness](https://github.com/KungFuBrot/LlmHarness); die Maschinenbefehle sind dort Werkzeuge.
-- Werkzeuge: `get_state`, `capture_image`, `plan_drawing`, `simulate_job`, `execute_job` (nur nach Freigabe durch den Menschen).
-- Bildeingabe an ein multimodales Modell, Ausgabe als strukturierter Malplan, nie als freier G-Code.
-- Geschlossener Kreis: malen, fotografieren, bewerten, nachbessern.
-- Evaluationsaufgaben mit Erfolgsquote ("Male ein Haus mittig auf das Blatt").
+- Agent based on [LlmHarness](https://github.com/KungFuBrot/LlmHarness), the machine commands are tools there.
+- Tools: `get_state`, `capture_image`, `plan_drawing`, `simulate_job`, `execute_job` (only after approval by a human).
+- Pictures go to a multimodal model, a structured drawing plan comes back, never free G-code.
+- Closed loop: draw, photograph, judge, improve.
+- Evaluation tasks with a success rate ("Draw a house in the middle of the sheet").
 
-## Ideen und Merkzettel
+## Ideas
 
-Alles, was heute nicht dran ist, aber nicht verloren gehen soll.
+Nothing here is due today, but it should not get lost.
 
-**Stifthalter (Phase 2)**
-- Federnd gelagerter Stift gleicht Unebenheiten des Papiers aus und schützt Stift und Bett bei zu tiefem Z.
-- Befestigung an der Vorderseite des Werkzeugkopfs oder als eigener Adapter an der Schnellwechselplatte; ohne Umbau am Kopf.
-- Halter parametrisch konstruieren (Stiftdurchmesser), damit verschiedene Stifte passen.
-- Papierauflage: Platte mit Klemmen oder Magneten auf dem Bett, feste Anschlagkante als Nullpunkt.
+**Pen holder (phase 2)**
+- A spring-loaded pen evens out the paper and protects pen and bed when Z is too low.
+- Fixed to the front of the tool head, or as an adapter on the quick-change plate, without changing the head.
+- Parametric design (pen diameter), so that different pens fit.
+- Paper support: a plate with clamps or magnets on the bed, with a fixed edge as zero.
 
-**Bildumwandlung (Phase 2)**
-- Stile: Kontur, Schraffur, Kreuzschraffur, Punktraster, eine durchgehende Linie.
-- SVG-Import als einfachster Einstieg, danach Rasterbilder.
-- Vorschau mit geschätzter Dauer und Stiftweg.
+**Turning pictures into paths (phase 2)**
+- Styles: outline, hatching, cross-hatching, dots, one continuous line.
+- SVG import as the easiest start, then raster pictures.
+- Preview with estimated time and length of the pen's way.
 
 **Emulation**
-- Stiftspur in der 3D-Ansicht mitzeichnen (das fertige Bild auf dem virtuellen Blatt).
-- Kollisionskörper für Halter, Magazin und Klemmen.
-- Aufzeichnen und Wiedergeben von Läufen; Zeitraffer.
+- Draw the pen's trace in the 3D view (the finished picture on the virtual sheet).
+- Collision bodies for holder, magazine and clamps.
+- Record and replay runs, time lapse.
 
-**Steuerung**
-- Eigenständige Smartphone-App (.NET MAUI Blazor Hybrid, Android), die ohne PC direkt mit dem Snapmaker spricht.
-- PIN-Schutz für die Web-App, sobald sie im WLAN erreichbar ist.
-- USB-seriell als zweite Verbindung (Marlin-G-Code), falls WLAN zu träge ist.
-- Gamepad oder Tastatur zum Verfahren.
-- Positionen speichern ("Parkposition", "Blattecke links vorn").
-- Jobs als Datei hochladen und von der Maschine abarbeiten lassen statt Zeile für Zeile senden.
+**Control**
+- A phone app of its own (.NET MAUI Blazor Hybrid, Android) that talks to the Snapmaker without a PC.
+- PIN protection for the web app as soon as it can be reached over Wi-Fi.
+- USB serial as a second connection (Marlin G-code), if Wi-Fi is too slow.
+- Gamepad or keyboard for moving.
+- Save positions ("parking position", "front left corner of the sheet").
+- Upload jobs as a file and let the machine work through them, instead of sending line by line.
 
-**Aus dem ursprünglichen Plan (weiter gültig, später)**
-- Laser und Fräse als Werkzeuge des Agenten; die Laserregeln in `SafetyGuard` bleiben erhalten.
-- Not-Aus-Befehl, der immer erlaubt ist.
-- Kurzvideo und Architektur-Schaubild in der README.
+**From the first plan (still valid, later)**
+- Laser and CNC as tools of the agent. The laser rules in `SafetyGuard` stay.
+- An emergency stop command that is always allowed.
+- Short video for the README.
