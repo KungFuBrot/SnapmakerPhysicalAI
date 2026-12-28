@@ -151,7 +151,8 @@
             @if (Limits is { } l)
             {
                 <p class="hint">
-                    Arbeitsraum X @l.MinX.ToString("0.#", German) bis @l.X.ToString("0.#", German), Y @l.MinY.ToString("0.#", German) bis @l.Y.ToString("0.#", German), Z 0 bis @l.Z.ToString("0.#", German) mm · höchstens @l.MaxStep mm je Schritt · höchstens @l.MaxFeedrate mm/min
+                    Arbeitsraum X @Short(l.MinX) bis @Short(l.X), Y @Short(l.MinY) bis @Short(l.Y), Z @Short(l.MinZ) bis @Short(l.Z) mm ·
+                    höchstens @l.MaxStep mm je Schritt · höchstens @l.MaxFeedrate mm/min
                 </p>
             }
         </section>
@@ -198,6 +199,7 @@
 
     private StateDto? State => _snapshot?.State;
     private LimitsDto? Limits => _snapshot?.Limits;
+    private bool RealDevice => _snapshot?.Mode is "snapmaker" or "usb";
     private bool Connected => _snapshot?.Link == "connected";
     private bool Armed => _snapshot?.Armed == true;
     private bool Homed => State?.Homed == true;
@@ -247,10 +249,10 @@
     {
         get
         {
-            if (_snapshot is null || State is null || _snapshot.Mode is not ("snapmaker" or "usb"))
+            if (State is null || !RealDevice)
                 return null;
             var parts = new List<string> { State.ToolheadModel ?? "Kopf unbekannt" };
-            if (_snapshot.Kits is { } kits)
+            if (_snapshot?.Kits is { } kits)
                 parts.AddRange(kits.Count > 0 ? kits : ["keine Kits gemeldet"]);
             else
                 parts.Add("Kits über WLAN nicht abfragbar");
@@ -416,6 +418,8 @@
     private void Show(CommandResult result) => _lastError = result.Ok ? null : result.Message;
 
     private static string Format(double? value) => value?.ToString("0.00", German) ?? "–";
+
+    private static string Short(double value) => value.ToString("0.#", German);
 
     private static double? Parse(object? value) =>
         double.TryParse(value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : null;

@@ -82,6 +82,14 @@ public class UsbTests
             PollInterval = TimeSpan.FromMilliseconds(20),
         };
 
+    /// <summary>Wartet, bis die Überwachung sperrt, höchstens 2 Sekunden.</summary>
+    private static async Task<Snapshot> WaitForLockAsync(MachineSession session)
+    {
+        for (int i = 0; i < 100 && (await session.GetSnapshotAsync()).Armed; i++)
+            await Task.Delay(20);
+        return await session.GetSnapshotAsync();
+    }
+
     [Fact]
     public async Task Freigabe_braucht_Bestaetigung_und_Schritt_wartet_auf_M400()
     {
@@ -153,9 +161,7 @@ public class UsbTests
         Assert.True((await session.HomeAsync()).Ok);
 
         (serial.Head, serial.Dual) = ("10W LASER", false);
-        for (int i = 0; i < 100 && (await session.GetSnapshotAsync()).Armed; i++)
-            await Task.Delay(20);
-        Assert.False((await session.GetSnapshotAsync()).Armed);
+        Assert.False((await WaitForLockAsync(session)).Armed);
 
         session.SetArmed(true, noJobConfirmed: true);
         var denied = await session.JogAsync(0, 0, -1, 600);
@@ -176,10 +182,7 @@ public class UsbTests
         session.SetArmed(true, noJobConfirmed: true);
 
         serial.Z = 150;
-        for (int i = 0; i < 100 && (await session.GetSnapshotAsync()).Armed; i++)
-            await Task.Delay(20);
-
-        var snapshot = await session.GetSnapshotAsync();
+        var snapshot = await WaitForLockAsync(session);
         Assert.False(snapshot.Armed);
         Assert.Contains(snapshot.Warnings, w => w.Contains("ohne Befehl"));
     }
@@ -207,6 +210,21 @@ public class UsbTests
         Assert.False((await session.JogAsync(0, 0, 1, 600)).Ok);
         lock (serial.Sent)
             Assert.DoesNotContain(serial.Sent, c => c.StartsWith('G'));
+    }
+
+    [Theory]
+    [InlineData("3DP", "", Toolhead.Printer3D, "Druckkopf")]
+    [InlineData("3DP", "echo:Hotend offsets: 0.00", Toolhead.Printer3D, "Dual-Extruder")]
+    [InlineData("LASER", "", Toolhead.Laser, "Laser 1,6 W")]
+    [InlineData("10W LASER", "", Toolhead.Laser, "Laser 10 W")]
+    [InlineData("CNC", "", Toolhead.Cnc, "Fräse")]
+    [InlineData("", "200W CNC", Toolhead.Cnc, "Fräse 200 W")]
+    public void Kopf_wird_erkannt(string head, string extra, Toolhead toolhead, string model)
+    {
+        var state = SnapmakerSerialConnection.ParseState(
+            [$"Tool Head: {head}", extra, "Homed: YES", "X:1.00 Y:2.00 Z:3.00 E:0.00"]);
+
+        Assert.Equal((toolhead, model, MachineActivity.Idle), (state.Toolhead, state.ToolheadModel, state.Activity));
     }
 
     [Theory]

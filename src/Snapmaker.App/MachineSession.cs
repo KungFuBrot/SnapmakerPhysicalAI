@@ -94,6 +94,9 @@ public sealed class MachineSession(HttpClient http, TokenStore tokens) : IAsyncD
     /// <summary>Zusätzliche Wartezeit über die rechnerische Fahrzeit hinaus.</summary>
     public TimeSpan MoveGrace { get; set; } = TimeSpan.FromSeconds(5);
 
+    /// <summary>Öffnet den seriellen Anschluss. Tests setzen eine nachgebaute Gegenstelle ein.</summary>
+    public Func<string, ISerialLink> OpenSerial { get; set; } = port => new SerialPortLink(port);
+
     public async Task ConnectEmulatorAsync()
     {
         await DisconnectAsync();
@@ -129,21 +132,12 @@ public sealed class MachineSession(HttpClient http, TokenStore tokens) : IAsyncD
 
         lock (_lock)
         {
-            _profile = _profile with { MinZMm = DefaultRealMinZ };
-            _real = real;
-            Attach(real, "snapmaker", host);
+            AttachDevice(real, "snapmaker", host);
             _link = "waiting";
-            _armed = false;
-            _pollCts = new CancellationTokenSource();
-            var pollToken = _pollCts.Token;
-            _pollTask = Task.Run(() => PollLoopAsync(real, host, pollToken));
         }
         Log("info", $"Mit {host} angemeldet. Bitte am Touchscreen bestätigen. Bewegung bleibt gesperrt.");
         return new(true, "Angemeldet. Bitte am Touchscreen bestätigen.");
     }
-
-    /// <summary>Öffnet den seriellen Anschluss. Tests setzen eine nachgebaute Gegenstelle ein.</summary>
-    public Func<string, ISerialLink> OpenSerial { get; set; } = port => new SerialPortLink(port);
 
     public async Task<CommandResult> ConnectUsbAsync(string port, CancellationToken ct = default)
     {
@@ -160,15 +154,9 @@ public sealed class MachineSession(HttpClient http, TokenStore tokens) : IAsyncD
             var state = await real.GetStateAsync(ct);
             lock (_lock)
             {
-                _profile = _profile with { MinZMm = DefaultRealMinZ, HomedToolheadModel = state.ToolheadModel };
-                _real = real;
-                Attach(real, "usb", port);
-                _lastRealState = state;
+                AttachDevice(real, "usb", port);
+                TrackState(state);
                 _link = "connected";
-                _armed = false;
-                _pollCts = new CancellationTokenSource();
-                var pollToken = _pollCts.Token;
-                _pollTask = Task.Run(() => PollLoopAsync(real, port, pollToken));
             }
         }
         catch (Exception ex)
@@ -350,24 +338,25 @@ public sealed class MachineSession(HttpClient http, TokenStore tokens) : IAsyncD
                 warnings.Add("Bitte die Verbindung am Touchscreen des Snapmaker bestätigen.");
             if (_link == "lost")
                 warnings.Add("Verbindung zur Maschine verloren.");
-            if (_mode is "snapmaker" or "usb" && state is not null)
+            if (_real is not null && state is not null)
             {
                 if (state.OriginOffset != Position.Origin)
                     warnings.Add("An der Maschine ist ein Arbeitsnullpunkt gesetzt. Vor weiten Fahrten klären, " +
                                  "ob die gemeldete Position Arbeits- oder Maschinenkoordinaten sind.");
-                if (state.ToolheadModel is { } mounted && _profile.HomedToolheadModel is { } homed && mounted != homed)
-                    warnings.Add($"Werkzeugkopf gewechselt ({homed} → {mounted}). Zuerst Home ausführen.");
-                if (state.Activity != MachineActivity.Idle)
+                if (_guard.CheckToolhead(state) is { } changed)
+                    warnings.Add(changed.Reason);
+                // Während eines eigenen Befehls ist "läuft" normal.
+                if (state.Activity != MachineActivity.Idle && _busy == 0)
                     warnings.Add($"Maschine ist nicht im Leerlauf ({state.Activity}). Bewegung wird abgelehnt.");
             }
 
-            var (min, max) = _profile.BoundsFor(state?.Toolhead ?? Toolhead.Printer3D);
+            var bounds = _profile.BoundsFor(state?.Toolhead ?? Toolhead.Printer3D);
             var home = _profile.HomePosition;
             return new Snapshot(
                 _mode, _link, _host, _real?.Series, _real?.HeadType,
                 _armed, _busy != 0,
                 state is null ? null : ToDto(state),
-                new LimitsDto(min.X, min.Y, max.X, max.Y, max.Z, _profile.MinZMm, _profile.MaxJogStepMm,
+                new LimitsDto(bounds.Min.X, bounds.Min.Y, bounds.Max.X, bounds.Max.Y, bounds.Max.Z, _profile.MinZMm, _profile.MaxJogStepMm,
                     _profile.MaxFeedrateMmPerMin, home.X, home.Y, home.Z),
                 warnings, _log.ToArray(), _real?.LastRawStatus, _real?.Kits);
         }
@@ -381,7 +370,7 @@ public sealed class MachineSession(HttpClient http, TokenStore tokens) : IAsyncD
         string message;
         lock (_lock)
         {
-            if (_mode == "emulator")
+            if (_real is null)
                 return;
             bool usable = state.OriginOffset == Position.Origin && _profile.IsPlausibleHome(state.Position);
             _profile = _profile with
@@ -497,36 +486,20 @@ public sealed class MachineSession(HttpClient http, TokenStore tokens) : IAsyncD
                     if (real is SnapmakerHttpConnection wifi)
                         tokens.Set(host, wifi.Token);
                 }
-                string? changedHead = null;
+                bool headChanged = false;
                 lock (_lock)
                 {
                     if (_real != real)
                         return;
-                    if (state?.ToolheadModel is { } head)
-                    {
-                        if (_profile.HomedToolheadModel is null)
-                        {
-                            _profile = _profile with { HomedToolheadModel = head };
-                            RebuildGuard();
-                        }
-                        else if (head != _profile.HomedToolheadModel && head != _lastRealState?.ToolheadModel)
-                            changedHead = head;
-                    }
-                    _lastRealState = state ?? _lastRealState;
-                    // Nicht mehr referenziert oder Nullpunkt verstellt: der Bezugspunkt gilt nicht mehr.
-                    if (_profile.HomeReference is not null && state is not null
-                        && (!state.IsHomed || state.OriginOffset != Position.Origin))
-                    {
-                        _profile = _profile with { HomeReference = null };
-                        RebuildGuard();
-                    }
+                    if (state is not null)
+                        headChanged = TrackState(state);
                     _link = state is null ? "waiting" : "connected";
                 }
-                if (changedHead is not null)
+                if (headChanged)
                 {
                     // Gerade hat jemand an der Maschine gearbeitet: Freigabe zurücknehmen.
                     Stop(log: false);
-                    Log("warn", $"Werkzeugkopf gewechselt: {changedHead}. Bewegung gesperrt, zuerst Home ausführen.");
+                    Log("warn", $"Werkzeugkopf gewechselt: {state?.ToolheadModel}. Bewegung gesperrt, zuerst Home ausführen.");
                 }
                 if (real is SnapmakerSerialConnection usb && usb.TakeExternalMovement())
                 {
@@ -564,6 +537,39 @@ public sealed class MachineSession(HttpClient http, TokenStore tokens) : IAsyncD
                 return;
             }
         }
+    }
+
+    /// <summary>Übernimmt ein echtes Gerät, gesperrt, und beginnt mit der Überwachung. Nur unter <see cref="_lock"/>.</summary>
+    private void AttachDevice(IDeviceConnection device, string mode, string address)
+    {
+        _profile = _profile with { MinZMm = DefaultRealMinZ };
+        _real = device;
+        Attach(device, mode, address);
+        _armed = false;
+        _pollCts = new CancellationTokenSource();
+        var ct = _pollCts.Token;
+        _pollTask = Task.Run(() => PollLoopAsync(device, address, ct));
+    }
+
+    /// <summary>
+    /// Merkt sich den gemeldeten Zustand und passt die Grenzen an. Nur unter <see cref="_lock"/>.
+    /// Liefert <c>true</c>, wenn seit der letzten Meldung ein anderer Kopf montiert wurde.
+    /// </summary>
+    private bool TrackState(MachineState state)
+    {
+        var previous = _lastRealState;
+        _lastRealState = state;
+
+        var profile = _profile with { HomedToolheadModel = _profile.HomedToolheadModel ?? state.ToolheadModel };
+        // Nicht mehr referenziert oder Nullpunkt verstellt: der Bezugspunkt gilt nicht mehr.
+        if (!state.IsHomed || state.OriginOffset != Position.Origin)
+            profile = profile with { HomeReference = null };
+        if (profile != _profile)
+        {
+            _profile = profile;
+            RebuildGuard();
+        }
+        return _guard.CheckToolhead(state) is not null && state.ToolheadModel != previous?.ToolheadModel;
     }
 
     private void Attach(IMachineConnection connection, string mode, string? host)

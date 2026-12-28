@@ -74,12 +74,12 @@ public sealed record MachineProfile(
     /// Erlaubter Bereich. Ohne Bezugspunkt von 0 bis zum Nennmaß. Mit Bezugspunkt reicht jede Achse vom
     /// Endschalter höchstens um das Nennmaß in die Maschine, und Y und Z nie unter 0.
     /// </summary>
-    public (Position Min, Position Max) BoundsFor(Toolhead toolhead)
+    public WorkBounds BoundsFor(Toolhead toolhead)
     {
         var v = VolumeFor(toolhead);
         if (HomeReference is not { } h)
-            return (Position.Origin, new Position(v.X, v.Y, v.Z));
-        return (
+            return new WorkBounds(Position.Origin, new Position(v.X, v.Y, v.Z));
+        return new WorkBounds(
             new Position(h.X, Math.Max(0, h.Y - v.Y), Math.Max(0, h.Z - v.Z)),
             new Position(Math.Min(v.X, h.X + v.X), h.Y, h.Z));
     }

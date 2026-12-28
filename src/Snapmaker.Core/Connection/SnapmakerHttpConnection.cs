@@ -76,7 +76,7 @@ public sealed class SnapmakerHttpConnection : IDeviceConnection
             if (GetNumber(root, "headType") is { } head)
             {
                 HeadType = (int)head;
-                _toolhead = ToolheadFromHeadType(HeadType.Value);
+                _toolhead = HeadTypes.ToolheadOf(HeadType.Value);
             }
         }
     }
@@ -102,7 +102,7 @@ public sealed class SnapmakerHttpConnection : IDeviceConnection
         // headType kommt nur beim Anmelden. Meldet der Status später eine andere Kennung, gilt diese.
         _firstToolheadId ??= state.ToolheadModel;
         return state.ToolheadModel == _firstToolheadId || state.ToolheadModel is null
-            ? state with { ToolheadModel = ModelFromHeadType(HeadType) ?? state.ToolheadModel }
+            ? state with { ToolheadModel = HeadTypes.ModelOf(HeadType) ?? state.ToolheadModel }
             : state;
     }
 
@@ -178,27 +178,6 @@ public sealed class SnapmakerHttpConnection : IDeviceConnection
                 GetNumber(root, "offsetZ") ?? 0),
         };
     }
-
-    public static Toolhead ToolheadFromHeadType(int headType) => headType switch
-    {
-        2 or 8 => Toolhead.Cnc,
-        3 or 4 or 6 or 7 or 9 => Toolhead.Laser,
-        _ => Toolhead.Printer3D,
-    };
-
-    public static string? ModelFromHeadType(int? headType) => headType switch
-    {
-        1 => "Druckkopf",
-        2 => "Fräse",
-        3 => "Laser 1,6 W",
-        4 => "Laser 10 W",
-        5 => "Dual-Extruder",
-        6 => "Laser 20 W",
-        7 => "Laser 40 W",
-        8 => "Fräse 200 W",
-        9 => "Laser 2 W",
-        _ => null,
-    };
 
     private FormUrlEncodedContent Form(params (string Key, string Value)[] fields)
     {

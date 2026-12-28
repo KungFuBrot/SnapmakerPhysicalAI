@@ -35,7 +35,8 @@ public sealed class SafetyGuard(MachineProfile profile)
             ? null
             : SafetyVerdict.Deny($"Maschine ist nicht im Leerlauf ({state.Activity}).");
 
-    private SafetyVerdict? CheckToolhead(MachineState state) =>
+    /// <summary>Ablehnung, wenn ein anderer Kopf montiert ist als bei der letzten Referenzfahrt.</summary>
+    public SafetyVerdict? CheckToolhead(MachineState state) =>
         Profile.HomedToolheadModel is { } homed && state.ToolheadModel is { } mounted && mounted != homed
             ? SafetyVerdict.Deny($"Werkzeugkopf gewechselt ({homed} → {mounted}). Zuerst Home ausführen.")
             : null;
@@ -63,10 +64,9 @@ public sealed class SafetyGuard(MachineProfile profile)
         if (!(feedrate > 0) || feedrate > Profile.MaxFeedrateMmPerMin)
             return SafetyVerdict.Deny(
                 $"Vorschub {feedrate} mm/min liegt außerhalb von 0 bis {Profile.MaxFeedrateMmPerMin}.");
-        var (min, max) = Profile.BoundsFor(state.Toolhead);
-        var t = Round(target);
-        if (!(t.X >= min.X && t.X <= max.X && t.Y >= min.Y && t.Y <= max.Y && t.Z >= min.Z && t.Z <= max.Z))
-            return SafetyVerdict.Deny($"Ziel {target} liegt außerhalb des Arbeitsraums für {state.Toolhead} ({min} bis {max}).");
+        var bounds = Profile.BoundsFor(state.Toolhead);
+        if (!bounds.Contains(Round(target)))
+            return SafetyVerdict.Deny($"Ziel {target} liegt außerhalb des Arbeitsraums für {state.Toolhead} ({bounds}).");
         // Nach oben darf man die Sperrzone immer verlassen; hinein oder tiefer hinein nicht.
         if (target.Z < Profile.MinZMm - Epsilon && target.Z < state.Position.Z - Epsilon)
             return SafetyVerdict.Deny($"Ziel Z{target.Z:0.###} liegt unter der Z-Untergrenze von {Profile.MinZMm} mm.");

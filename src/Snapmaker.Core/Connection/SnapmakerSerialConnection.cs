@@ -6,13 +6,14 @@ namespace Snapmaker.Core.Connection;
 
 /// <summary>
 /// USB-Verbindung zum Snapmaker 2.0 (Marlin-G-Code, Formate aus Snapmaker2-Controller, siehe docs/phase-1.md).
-/// Am echten Gerät noch nicht erprobt. Alles Unklare führt zum vorsichtigeren Wert oder zum Fehler.
+/// Am echten Gerät erprobt: Verbinden, Zustand und Home. Alles Unklare führt zum vorsichtigeren Wert oder zum Fehler.
 /// Die Firmware meldet über USB nicht, ob ein Auftrag vom Touchscreen läuft. Als Ersatz gilt eine
 /// Positionsänderung ohne eigenen Befehl als fremde Bewegung (<see cref="TakeExternalMovement"/>).
 /// Ein gerade stillstehender Auftrag bleibt damit unerkannt.
 /// </summary>
 public sealed partial class SnapmakerSerialConnection(ISerialLink link) : IDeviceConnection
 {
+    private static readonly string[] StateQueries = ["M1006", "M1007", "M114", "M1010"];
     private static readonly TimeSpan QueryTimeout = TimeSpan.FromSeconds(5);
     // M1005 fragt jedes Modul einzeln nach seiner Version.
     private static readonly TimeSpan InfoTimeout = TimeSpan.FromSeconds(20);
@@ -46,10 +47,11 @@ public sealed partial class SnapmakerSerialConnection(ISerialLink link) : IDevic
         await _gate.WaitAsync(ct);
         try
         {
-            Kits ??= await Task.Run(() => ParseKits(Exchange("M1005", InfoTimeout)), ct);
             var lines = await Task.Run(() =>
-                new[] { "M1006", "M1007", "M114", "M1010" }
-                    .SelectMany(code => Exchange(code, QueryTimeout)).ToList(), ct);
+            {
+                Kits ??= ParseKits(Exchange("M1005", InfoTimeout));
+                return StateQueries.SelectMany(code => Exchange(code, QueryTimeout)).ToList();
+            }, ct);
             LastRawStatus = string.Join('\n', lines);
             var state = ParseState(lines);
 
@@ -173,45 +175,21 @@ public sealed partial class SnapmakerSerialConnection(ISerialLink link) : IDevic
 
         double Axis(int group) => double.Parse(position.Groups[group].Value, CultureInfo.InvariantCulture);
 
-        // Die 200-W-Fräse schreibt ihren Namen über das Logbuch der Firmware, nicht zwingend in dieselbe Zeile.
-        Toolhead? toolhead =
-            head.Contains("LASER") ? Toolhead.Laser
-            : head.Contains("CNC") || lines.Any(l => l.Contains("200W CNC")) ? Toolhead.Cnc
-            : head == "3DP" ? Toolhead.Printer3D
-            : null;
-
-        string? model = toolhead switch
-        {
-            // "3DP" steht für beide Druckköpfe; nur der Dual-Extruder nennt zusätzlich Werte je Düse.
-            Toolhead.Printer3D => lines.Any(l => l.StartsWith("hotend_type") || l.Contains("Hotend offsets"))
-                ? "Dual-Extruder" : "Druckkopf",
-            Toolhead.Cnc => lines.Any(l => l.Contains("200W CNC")) ? "Fräse 200 W" : "Fräse",
-            Toolhead.Laser => head switch
-            {
-                "LASER" => "Laser 1,6 W",
-                "10W LASER" => "Laser 10 W",
-                "20W LASER" => "Laser 20 W",
-                "40W LASER" => "Laser 40 W",
-                "2W RED LASER" => "Laser 2 W",
-                _ => head,
-            },
-            _ => null,
-        };
-
-        // Ohne eindeutige Meldung gilt die Tür als offen, damit der Laser gesperrt bleibt.
-        bool closed = Value("Enclosure online") == "On" && Value("Enclosure door") == "Closed";
+        int? headType = HeadTypes.FromSerial(head, lines);
+        bool? enclosure = Value("Enclosure online") switch { "On" => true, "Off" => false, _ => null };
 
         return new MachineState(
-            toolhead ?? Toolhead.Printer3D,
+            headType is { } type ? HeadTypes.ToolheadOf(type) : Toolhead.Printer3D,
             IsHomed: homed == "YES",
             Position: new Position(Axis(1), Axis(2), Axis(3)),
             LaserPowerPercent: Value("Current Status") == "ON" ? Number("Current Power", 100) : 0,
-            EnclosureClosed: closed)
+            // Ohne eindeutige Meldung gilt die Tür als offen, damit der Laser gesperrt bleibt.
+            EnclosureClosed: enclosure == true && Value("Enclosure door") == "Closed")
         {
+            ToolheadModel = HeadTypes.ModelOf(headType),
+            EnclosurePresent = enclosure,
             // Unbekannter Kopf: nichts bewegen.
-            ToolheadModel = model,
-            EnclosurePresent = Value("Enclosure online") switch { "On" => true, "Off" => false, _ => null },
-            Activity = toolhead is null ? MachineActivity.Unknown : MachineActivity.Idle,
+            Activity = headType is null ? MachineActivity.Unknown : MachineActivity.Idle,
             OriginOffset = new Position(
                 Number("Origin offset X", 0), Number("Origin offset Y", 0), Number("Origin offset Z", 0)),
         };
