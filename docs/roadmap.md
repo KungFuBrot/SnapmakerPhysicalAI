@@ -16,7 +16,7 @@ As of 2026-11-16. Five phases, each delivers something that is useful on its own
 Details and work packages: [phase-1.md](phase-1.md).
 
 - One app that moves X, Y (bed) and Z: homing, steps, moving to coordinates.
-- Two targets with the same controls: the real Snapmaker over Wi-Fi and a 3D emulation.
+- Same controls for the real Snapmaker (Wi-Fi or USB) and a 3D emulation.
 - First of all: **the real device must not be damaged.** Every movement goes through the safety layer.
 
 ## Phase 2: drawing bot with a fixed procedure
@@ -74,7 +74,7 @@ Nothing here is due today, but it should not get lost.
 **Control**
 - A phone app of its own (.NET MAUI Blazor Hybrid, Android) that talks to the Snapmaker without a PC.
 - PIN protection for the web app as soon as it can be reached over Wi-Fi.
-- USB serial as a second connection (Marlin G-code), if Wi-Fi is too slow.
+- Over USB: find a way to ask the firmware whether a touchscreen job runs (screen protocol).
 - Gamepad or keyboard for moving.
 - Save positions ("parking position", "front left corner of the sheet").
 - Upload jobs as a file and let the machine work through them, instead of sending line by line.

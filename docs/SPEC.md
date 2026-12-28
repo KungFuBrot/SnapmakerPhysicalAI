@@ -21,8 +21,10 @@ They are the same for emulation and device.
 | --- | --- |
 | Look first, then move | After connecting to the real device, movement is locked until it is approved in the app |
 | Homed only | No movement without homing. The state is read from the machine, not assumed |
-| Idle only | If the machine does not report `IDLE`, nothing is sent |
-| Work envelope | X 0–320 mm, Y 0–350 mm, Z 0–330 mm |
+| Idle only | If the machine does not report `IDLE`, nothing is sent. Exception USB, see below |
+| USB: no job | The firmware does not report a touchscreen job over USB. Each approval needs the human to confirm that no job runs, and a movement the app did not command locks movement again. A job that is standing still goes unnoticed |
+| Work envelope | X 0–320 mm, Y 0–350 mm, Z 0–330 mm. On the real device, homing in the app reads the home position and shifts the envelope to it: at most that length from the end stop (X at the low end, Y and Z at the high end), Y and Z never below 0. Not adopted: a set work origin, or a position that does not fit the end stops (X -40 to 10; Y and Z at most 100 mm below and 10 mm above the nominal size, because dual extruder and kits shorten the travel) |
+| New tool head, home again | If the machine reports another tool head than at the last homing (or at connecting), movement locks and only homing is allowed. Every head has its own offset |
 | Lower Z limit | Adjustable, 20 mm by default on the real device |
 | Small steps | At most 50 mm per step and 3000 mm/min |
 | One at a time | The next command is sent only once the machine reports the target position |

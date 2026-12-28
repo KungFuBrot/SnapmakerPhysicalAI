@@ -35,6 +35,11 @@ public sealed class SafetyGuard(MachineProfile profile)
             ? null
             : SafetyVerdict.Deny($"Maschine ist nicht im Leerlauf ({state.Activity}).");
 
+    private SafetyVerdict? CheckToolhead(MachineState state) =>
+        Profile.HomedToolheadModel is { } homed && state.ToolheadModel is { } mounted && mounted != homed
+            ? SafetyVerdict.Deny($"Werkzeugkopf gewechselt ({homed} → {mounted}). Zuerst Home ausführen.")
+            : null;
+
     private SafetyVerdict CheckJog(MachineState state, Jog jog)
     {
         double max = Profile.MaxJogStepMm;
@@ -53,11 +58,15 @@ public sealed class SafetyGuard(MachineProfile profile)
             return busy;
         if (!state.IsHomed)
             return SafetyVerdict.Deny("Maschine ist nicht referenziert. Zuerst Home ausführen.");
+        if (CheckToolhead(state) is { } changed)
+            return changed;
         if (!(feedrate > 0) || feedrate > Profile.MaxFeedrateMmPerMin)
             return SafetyVerdict.Deny(
                 $"Vorschub {feedrate} mm/min liegt außerhalb von 0 bis {Profile.MaxFeedrateMmPerMin}.");
-        if (!Profile.VolumeFor(state.Toolhead).Contains(Round(target)))
-            return SafetyVerdict.Deny($"Ziel {target} liegt außerhalb des Arbeitsraums für {state.Toolhead}.");
+        var (min, max) = Profile.BoundsFor(state.Toolhead);
+        var t = Round(target);
+        if (!(t.X >= min.X && t.X <= max.X && t.Y >= min.Y && t.Y <= max.Y && t.Z >= min.Z && t.Z <= max.Z))
+            return SafetyVerdict.Deny($"Ziel {target} liegt außerhalb des Arbeitsraums für {state.Toolhead} ({min} bis {max}).");
         // Nach oben darf man die Sperrzone immer verlassen; hinein oder tiefer hinein nicht.
         if (target.Z < Profile.MinZMm - Epsilon && target.Z < state.Position.Z - Epsilon)
             return SafetyVerdict.Deny($"Ziel Z{target.Z:0.###} liegt unter der Z-Untergrenze von {Profile.MinZMm} mm.");
@@ -75,6 +84,8 @@ public sealed class SafetyGuard(MachineProfile profile)
             return SafetyVerdict.Deny("Gehäuse ist offen. Laser nur bei geschlossenem Gehäuse.");
         if (!state.IsHomed)
             return SafetyVerdict.Deny("Maschine ist nicht referenziert.");
+        if (CheckToolhead(state) is { } changed)
+            return changed;
         if (laser.PowerPercent <= 0 || laser.PowerPercent > Profile.MaxLaserPowerPercent)
             return SafetyVerdict.Deny(
                 $"Laserleistung {laser.PowerPercent} % liegt außerhalb von 0 bis {Profile.MaxLaserPowerPercent} %.");

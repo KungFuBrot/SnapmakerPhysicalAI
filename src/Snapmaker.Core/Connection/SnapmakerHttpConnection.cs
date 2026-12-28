@@ -13,7 +13,7 @@ public sealed class MachineConnectionException(string message, Exception? inner 
 /// Am echten Gerät noch nicht erprobt; die Antworten werden deshalb nachsichtig gelesen
 /// und der Rohstatus bleibt über <see cref="LastRawStatus"/> sichtbar.
 /// </summary>
-public sealed class SnapmakerHttpConnection : IMachineConnection
+public sealed class SnapmakerHttpConnection : IDeviceConnection
 {
     private static readonly TimeSpan StatusTimeout = TimeSpan.FromSeconds(3);
     private static readonly TimeSpan ExecuteTimeout = TimeSpan.FromMinutes(5);
@@ -21,6 +21,7 @@ public sealed class SnapmakerHttpConnection : IMachineConnection
     private readonly HttpClient _http;
     private readonly Uri _base;
     private Toolhead _toolhead = Toolhead.Printer3D;
+    private string? _firstToolheadId;
 
     /// <param name="http">Client ohne eigenes Timeout-Verhalten; Zeitgrenzen setzt diese Klasse je Aufruf.</param>
     /// <param name="host">IP oder Name, optional mit Port (Standard 8080).</param>
@@ -45,6 +46,9 @@ public sealed class SnapmakerHttpConnection : IMachineConnection
     public int? HeadType { get; private set; }
 
     public string? LastRawStatus { get; private set; }
+
+    /// <summary>Über WLAN ist keine Abfrage bekannt.</summary>
+    public IReadOnlyList<string>? Kits => null;
 
     /// <summary>Meldet sich an. Danach <see cref="TryGetStateAsync"/> wiederholen, bis die Bestätigung da ist.</summary>
     public async Task ConnectAsync(CancellationToken ct = default)
@@ -94,7 +98,12 @@ public sealed class SnapmakerHttpConnection : IMachineConnection
         if (string.IsNullOrWhiteSpace(body) || body.Trim() == "{}")
             return null;
         LastRawStatus = body;
-        return ParseStatus(body, _toolhead);
+        var state = ParseStatus(body, _toolhead);
+        // headType kommt nur beim Anmelden. Meldet der Status später eine andere Kennung, gilt diese.
+        _firstToolheadId ??= state.ToolheadModel;
+        return state.ToolheadModel == _firstToolheadId || state.ToolheadModel is null
+            ? state with { ToolheadModel = ModelFromHeadType(HeadType) ?? state.ToolheadModel }
+            : state;
     }
 
     public async Task<MachineState> GetStateAsync(CancellationToken ct = default) =>
@@ -161,6 +170,8 @@ public sealed class SnapmakerHttpConnection : IMachineConnection
             EnclosureClosed: !doorOpen)
         {
             Activity = activity,
+            ToolheadModel = GetString(root, "toolHead"),
+            EnclosurePresent = GetBool(root, "isEnclosureDoorOpen") is null ? null : true,
             OriginOffset = new Position(
                 GetNumber(root, "offsetX") ?? 0,
                 GetNumber(root, "offsetY") ?? 0,
@@ -173,6 +184,20 @@ public sealed class SnapmakerHttpConnection : IMachineConnection
         2 or 8 => Toolhead.Cnc,
         3 or 4 or 6 or 7 or 9 => Toolhead.Laser,
         _ => Toolhead.Printer3D,
+    };
+
+    public static string? ModelFromHeadType(int? headType) => headType switch
+    {
+        1 => "Druckkopf",
+        2 => "Fräse",
+        3 => "Laser 1,6 W",
+        4 => "Laser 10 W",
+        5 => "Dual-Extruder",
+        6 => "Laser 20 W",
+        7 => "Laser 40 W",
+        8 => "Fräse 200 W",
+        9 => "Laser 2 W",
+        _ => null,
     };
 
     private FormUrlEncodedContent Form(params (string Key, string Value)[] fields)
