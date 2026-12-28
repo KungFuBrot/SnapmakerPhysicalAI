@@ -50,7 +50,7 @@ public sealed record MachineProfile(
             [Toolhead.Laser] = new(320, 350, 330),
             [Toolhead.Cnc] = new(320, 350, 275),
         },
-        MaxFeedrateMmPerMin: 6000,
+        MaxFeedrateMmPerMin: 3000,
         MaxLaserPowerPercent: 30)
     {
         HomePosition = new Position(0, 0, 330),

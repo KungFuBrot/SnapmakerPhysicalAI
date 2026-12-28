@@ -81,4 +81,14 @@ public class SafetyGuardTests
         var gcode = new MoveTo(new(10.5, 20.25, 3), 1200).ToGCode();
         Assert.Contains("X10.5 Y20.25 Z3 F1200", gcode);
     }
+
+    [Theory]
+    [InlineData(3000, true)]
+    [InlineData(3001, false)]
+    public void A350T_faehrt_hoechstens_3000_mm_pro_Minute(double feedrate, bool allowed)
+    {
+        var state = new MachineState(Toolhead.Printer3D, IsHomed: true, new Position(10, 10, 100), 0, EnclosureClosed: true);
+        var verdict = new SafetyGuard(MachineProfile.SnapmakerA350T).Evaluate(state, new Jog(1, 0, 0, feedrate));
+        Assert.Equal(allowed, verdict.Allowed);
+    }
 }
