@@ -14,11 +14,16 @@ public readonly record struct Position(double X, double Y, double Z)
     public override string ToString() => $"X{X:0.###} Y{Y:0.###} Z{Z:0.###}";
 }
 
-/// <summary>Quaderförmiger Arbeitsraum, beginnend im Nullpunkt.</summary>
-public sealed record WorkVolume(double X, double Y, double Z)
+/// <summary>Nennmaße des Arbeitsraums.</summary>
+public sealed record WorkVolume(double X, double Y, double Z);
+
+/// <summary>Erlaubter Bereich in Maschinenkoordinaten, Grenzen eingeschlossen.</summary>
+public readonly record struct WorkBounds(Position Min, Position Max)
 {
     public bool Contains(Position p) =>
-        p.X >= 0 && p.X <= X &&
-        p.Y >= 0 && p.Y <= Y &&
-        p.Z >= 0 && p.Z <= Z;
+        p.X >= Min.X && p.X <= Max.X &&
+        p.Y >= Min.Y && p.Y <= Max.Y &&
+        p.Z >= Min.Z && p.Z <= Max.Z;
+
+    public override string ToString() => $"{Min} bis {Max}";
 }

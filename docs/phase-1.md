@@ -19,6 +19,21 @@ Snapmaker.App  ── MachineSession ── SafeMachine ── SafetyGuard
 - The 3D view always shows the position that the connected machine reports, be it emulation or device.
 - There is exactly one session: all open browsers see and control the same machine.
 
+## USB interface
+
+Second way to the same device: the USB port of the controller, a serial port with 115200 baud (Windows may need the CH340 driver). Only one program can hold the port, so close Luban. `SnapmakerSerialConnection` follows the source of [Snapmaker2-Controller](https://github.com/Snapmaker/Snapmaker2-Controller). On the device (2026-12-28): connecting, reading the state and homing work, single steps are not confirmed yet.
+
+| Purpose | Code |
+|---|---|
+| Tool head, laser power. Dual extruder also reports `3DP`, recognised by its values per nozzle | `M1006` |
+| Kits as set on the touchscreen, once per connection | `M1005` |
+| Homed, origin offset | `M1007` |
+| Position (planned target, not live) | `M114` |
+| Enclosure door | `M1010` |
+| Wait until the axes stand still | `M400`, sent after every movement |
+
+No query for a running touchscreen job was found, see the rule in [SPEC.md](SPEC.md#safety-rules). Open: does opening the port reset the controller, and does the touchscreen get in the way during a job?
+
 ## Phone
 
 - **Now:** the app runs on the PC, the phone opens it in its browser in the same Wi-Fi. Start it with `dotnet run --project src/Snapmaker.App --urls http://0.0.0.0:5350` and open `http://<address of the PC>:5350`. Without `--urls` only the PC reaches it.
@@ -63,8 +78,9 @@ The token is stored under `%LOCALAPPDATA%\SnapmakerPhysicalAI`, so that the conf
 | 1.4 | App: connect, approval, homing, steps, move to coordinates, stop, log | done, checked in the browser against the emulation |
 | 1.5 | 3D view of the machine | done, checked in the browser (PC and phone width) |
 | 1.6 | First run on the real device (list below) | open |
-| 1.7 | Measure work envelope and home position and add them to the profile | open |
+| 1.7 | Measure work envelope and home position and add them to the profile | home measured: X -32, Y 308, Z 269.84 (dual extruder, quick swap kit, bracing kit); the app reads it after homing. Envelope open |
 | 1.8 | PIN protection before the app is reachable over Wi-Fi | open |
+| 1.9 | `SnapmakerSerialConnection` (USB) | tests pass, connecting and homing work on the device, steps open |
 
 ## Smart App Control
 
@@ -75,7 +91,7 @@ Windows "Smart App Control" blocks self-built .NET programs ("An Application Con
 The code for the real device has tests against a mock counterpart, but no run on the machine. So go in this order, with a hand on the power switch:
 
 1. Clear the bed, tool head far up. Close Luban (only one connection at a time).
-2. Search and connect in the app, confirm on the touchscreen. **Do not approve movement yet.**
+2. Connect in the app: over Wi-Fi search, connect and confirm on the touchscreen; over USB choose the COM port and check that no job runs. **Do not approve movement yet.**
 3. Look at the raw state in the app: do tool head, `homed` and position agree with the touchscreen?
 4. Start homing on the touchscreen. Which values does the machine report for X, Y, Z afterwards? Note them as the home position (package 1.7).
 5. Are `offsetX/Y/Z` not 0? Then a work origin is set, and the app warns. First find out whether the reported position is in work or machine coordinates, before moving far.
@@ -86,7 +102,6 @@ The code for the real device has tests against a mock counterpart, but no run on
 ## Open questions
 
 - Does `/status` report work or machine coordinates, and in which direction does Y count on the A350T?
-- Which values does the position have right after homing?
 - Does `/execute_code` block until the movement is finished, or does the answer come at once?
 - Is there a clean way to abort a running movement over Wi-Fi? (`M410` loses the position.)
 - Which status code comes when the confirmation is refused or the token has expired?

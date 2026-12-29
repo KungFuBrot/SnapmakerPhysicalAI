@@ -38,6 +38,17 @@
                 <button id="discover" class="quiet" disabled="@_searching" @onclick="DiscoverAsync">Suchen</button>
                 <button id="connect-real" @onclick="ConnectRealAsync">Verbinden</button>
             </div>
+            <div class="row">
+                <input id="usb-port" list="usb-ports" placeholder="COM-Port (USB)" aria-label="COM-Port" autocomplete="off" @bind="_port">
+                <datalist id="usb-ports">
+                    @foreach (var port in _ports)
+                    {
+                        <option value="@port"></option>
+                    }
+                </datalist>
+                <button id="list-ports" class="quiet" @onclick="ListPorts">Ports suchen</button>
+                <button id="connect-usb" @onclick="ConnectUsbAsync">Über USB verbinden</button>
+            </div>
             <div id="found">
                 @_searchNote
                 @foreach (var machine in _found)
@@ -61,10 +72,23 @@
                 <span id="toolhead" class="badge">@ToolheadText</span>
                 <span id="activity" class="badge @ActivityKind">@ActivityText</span>
             </div>
+            @if (PartsText is { } parts)
+            {
+                <p class="hint" id="parts">Verbaut: @parts</p>
+            }
         </section>
 
         <section>
             <h2>Freigabe</h2>
+            @if (_snapshot?.Mode == "usb" && !Armed)
+            {
+                <div class="row">
+                    <label class="switch">
+                        <input type="checkbox" id="no-job" @bind="_noJob">
+                        <span>Am Touchscreen läuft kein Auftrag (über USB nicht prüfbar)</span>
+                    </label>
+                </div>
+            }
             <div class="row">
                 <label class="switch">
                     <input type="checkbox" id="armed" checked="@Armed" disabled="@(!Connected)" @onchange="SetArmed">
@@ -127,7 +151,8 @@
             @if (Limits is { } l)
             {
                 <p class="hint">
-                    Arbeitsraum X 0–@l.X, Y 0–@l.Y, Z 0–@l.Z mm · höchstens @l.MaxStep mm je Schritt · höchstens @l.MaxFeedrate mm/min
+                    Arbeitsraum X @Short(l.MinX) bis @Short(l.X), Y @Short(l.MinY) bis @Short(l.Y), Z @Short(l.MinZ) bis @Short(l.Z) mm ·
+                    höchstens @l.MaxStep mm je Schritt · höchstens @l.MaxFeedrate mm/min
                 </p>
             }
         </section>
@@ -160,6 +185,9 @@
     private string _viewNote = "Ziehen: drehen · Rad: zoomen · Rechtsklick: schieben";
     private string? _lastError;
     private string _host = "";
+    private string _port = "";
+    private IReadOnlyList<string> _ports = [];
+    private bool _noJob;
     private string? _searchNote;
     private bool _searching;
     private IReadOnlyList<DiscoveredMachine> _found = [];
@@ -171,6 +199,7 @@
 
     private StateDto? State => _snapshot?.State;
     private LimitsDto? Limits => _snapshot?.Limits;
+    private bool RealDevice => _snapshot?.Mode is "snapmaker" or "usb";
     private bool Connected => _snapshot?.Link == "connected";
     private bool Armed => _snapshot?.Armed == true;
     private bool Homed => State?.Homed == true;
@@ -196,13 +225,14 @@
     {
         "emulator" => "Emulation",
         "snapmaker" => $"Echtes Gerät · {_snapshot.Host}",
+        "usb" => $"Echtes Gerät · USB {_snapshot.Host}",
         _ => "nicht verbunden",
     };
 
     private string ModeKind => _snapshot?.Mode switch
     {
         "emulator" => "ok",
-        "snapmaker" => "bad",
+        "snapmaker" or "usb" => "bad",
         _ => "",
     };
 
@@ -213,6 +243,24 @@
         "Cnc" => "Fräse",
         var other => other,
     };
+
+    /// <summary>Was die Maschine selbst als verbaut meldet. Nichts davon ist von Hand eingetragen.</summary>
+    private string? PartsText
+    {
+        get
+        {
+            if (State is null || !RealDevice)
+                return null;
+            var parts = new List<string> { State.ToolheadModel ?? "Kopf unbekannt" };
+            if (_snapshot?.Kits is { } kits)
+                parts.AddRange(kits.Count > 0 ? kits : ["keine Kits gemeldet"]);
+            else
+                parts.Add("Kits über WLAN nicht abfragbar");
+            if (State.EnclosurePresent is { } present)
+                parts.Add(!present ? "kein Gehäuse" : State.EnclosureClosed ? "Gehäuse (Tür zu)" : "Gehäuse (Tür offen)");
+            return string.Join(" · ", parts);
+        }
+    }
 
     private string ActivityText => _snapshot?.Busy == true ? "fährt" : State?.Activity switch
     {
@@ -287,6 +335,22 @@
 
     private Task ConnectRealAsync() => RunAsync(() => Session.ConnectSnapmakerAsync(_host));
 
+    private Task ConnectUsbAsync()
+    {
+        _noJob = false;
+        return RunAsync(() => Session.ConnectUsbAsync(_port));
+    }
+
+    private void ListPorts()
+    {
+        _ports = SerialPortLink.PortNames();
+        if (_port.Length == 0 && _ports.Count == 1)
+            _port = _ports[0];
+        _searchNote = _ports.Count == 0
+            ? "Kein COM-Port gefunden. Kabel und Treiber (CH340) prüfen."
+            : "Gefunden: " + string.Join(", ", _ports);
+    }
+
     private Task DisconnectAsync() => RunAsync(async () =>
     {
         await Session.DisconnectAsync();
@@ -313,7 +377,12 @@
         }
     }
 
-    private void SetArmed(ChangeEventArgs e) => Show(Session.SetArmed(e.Value is true));
+    private void SetArmed(ChangeEventArgs e)
+    {
+        Show(Session.SetArmed(e.Value is true, _noJob));
+        // Die Bestätigung gilt nur für diese eine Freigabe.
+        _noJob = false;
+    }
 
     private void Stop()
     {
@@ -349,6 +418,8 @@
     private void Show(CommandResult result) => _lastError = result.Ok ? null : result.Message;
 
     private static string Format(double? value) => value?.ToString("0.00", German) ?? "–";
+
+    private static string Short(double value) => value.ToString("0.#", German);
 
     private static double? Parse(object? value) =>
         double.TryParse(value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : null;
