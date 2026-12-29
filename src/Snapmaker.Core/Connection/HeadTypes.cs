@@ -5,6 +5,9 @@ namespace Snapmaker.Core.Connection;
 /// <summary>Kopfnummern (<c>headType</c>) der WLAN-Schnittstelle. USB meldet Namen und wird hierauf abgebildet.</summary>
 public static class HeadTypes
 {
+    /// <summary>Anzeigename, wenn die Maschine keinen Kopf erkennt.</summary>
+    public const string NoHead = "Kein Werkzeugkopf";
+
     public static Toolhead ToolheadOf(int headType) => headType switch
     {
         2 or 8 => Toolhead.Cnc,

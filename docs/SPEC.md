@@ -25,7 +25,8 @@ They are the same for emulation and device.
 | USB: no job | The firmware does not report a touchscreen job over USB. Each approval needs the human to confirm that no job runs, and a movement the app did not command locks movement again. A job that is standing still goes unnoticed |
 | Work envelope | X 0–320 mm, Y 0–350 mm, Z 0–330 mm. On the real device, homing in the app reads the home position and shifts the envelope to it: at most that length from the end stop (X at the low end, Y and Z at the high end), Y and Z never below 0. Not adopted: a set work origin, or a position that does not fit the end stops (X -40 to 10; Y and Z at most 100 mm below and 10 mm above the nominal size, because dual extruder and kits shorten the travel) |
 | New tool head, home again | If the machine reports another tool head than at the last homing (or at connecting), movement locks and only homing is allowed. Every head has its own offset |
-| Lower Z limit | Adjustable, 20 mm by default on the real device |
+| No tool head (pen holder), USB only | If the firmware reports no head (`UNKNOWN`), each approval needs the human to confirm that really none is mounted, because a head with a loose cable reports the same. Only a homing done in the app counts. A head with an unknown name stays locked. Over Wi-Fi it is not known what the machine reports without a head, so do not use the pen holder there yet |
+| Lower Z limit | Adjustable, 20 mm by default on the real device. As soon as no tool head is reported it is raised to at least 100 mm, because the app does not know the length of the pen |
 | Small steps | At most 50 mm per step and 3000 mm/min |
 | One at a time | The next command is sent only once the machine reports the target position |
 | Target and actual | If the reported position differs from the target, the app locks movement again |

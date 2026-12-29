@@ -23,7 +23,7 @@ public sealed class SafetyGuard(MachineProfile profile)
     public SafetyVerdict Evaluate(MachineState state, MachineCommand command) => command switch
     {
         LaserOff => SafetyVerdict.Ok,
-        Home => CheckIdle(state) ?? SafetyVerdict.Ok,
+        Home => CheckIdle(state) ?? CheckNoToolhead(state) ?? SafetyVerdict.Ok,
         MoveTo move => CheckMove(state, move.Target, move.FeedrateMmPerMin),
         Jog jog => CheckJog(state, jog),
         LaserOn laser => CheckLaser(state, laser),
@@ -39,6 +39,12 @@ public sealed class SafetyGuard(MachineProfile profile)
     public SafetyVerdict? CheckToolhead(MachineState state) =>
         Profile.HomedToolheadModel is { } homed && state.ToolheadModel is { } mounted && mounted != homed
             ? SafetyVerdict.Deny($"Werkzeugkopf gewechselt ({homed} → {mounted}). Zuerst Home ausführen.")
+            : null;
+
+    /// <summary>Ablehnung, wenn kein Kopf gemeldet wird und das niemand bestätigt hat.</summary>
+    private SafetyVerdict? CheckNoToolhead(MachineState state) =>
+        state.Toolhead == Toolhead.None && !Profile.NoToolheadConfirmed
+            ? SafetyVerdict.Deny("Kein Werkzeugkopf gemeldet. Erst bestätigen, dass wirklich keiner montiert ist.")
             : null;
 
     private SafetyVerdict CheckJog(MachineState state, Jog jog)
@@ -57,10 +63,15 @@ public sealed class SafetyGuard(MachineProfile profile)
     {
         if (CheckIdle(state) is { } busy)
             return busy;
+        if (CheckNoToolhead(state) is { } unconfirmed)
+            return unconfirmed;
         if (!state.IsHomed)
             return SafetyVerdict.Deny("Maschine ist nicht referenziert. Zuerst Home ausführen.");
         if (CheckToolhead(state) is { } changed)
             return changed;
+        // Eine ältere Referenzfahrt kann noch zu einem abgenommenen Kopf mit anderem Versatz gehören.
+        if (state.Toolhead == Toolhead.None && Profile.HomeReference is null)
+            return SafetyVerdict.Deny("Ohne Werkzeugkopf gilt nur eine Referenzfahrt aus der App. Zuerst Home ausführen.");
         if (!(feedrate > 0) || feedrate > Profile.MaxFeedrateMmPerMin)
             return SafetyVerdict.Deny(
                 $"Vorschub {feedrate} mm/min liegt außerhalb von 0 bis {Profile.MaxFeedrateMmPerMin}.");

@@ -66,6 +66,12 @@ public sealed class MachineSession(HttpClient http, TokenStore tokens) : IAsyncD
     /// <summary>Z-Untergrenze am echten Gerät, bis das Werkzeug eingemessen ist.</summary>
     public const double DefaultRealMinZ = 20;
 
+    /// <summary>
+    /// Z-Untergrenze ohne Werkzeugkopf. Wie weit der Stift nach unten ragt, weiß die App nicht;
+    /// Z 0 bezieht sich auf die Länge eines echten Kopfes.
+    /// </summary>
+    public const double DefaultNoToolheadMinZ = 100;
+
     private const double PositionTolerance = 0.1;
     private const int MaxLogEntries = 200;
 
@@ -194,7 +200,7 @@ public sealed class MachineSession(HttpClient http, TokenStore tokens) : IAsyncD
             _host = null;
             _armed = false;
             _alert = null;
-            _profile = _profile with { HomeReference = null, HomedToolheadModel = null };
+            _profile = _profile with { HomeReference = null, HomedToolheadModel = null, NoToolheadConfirmed = false };
             if (!wasConnected)
                 return;
         }
@@ -221,7 +227,10 @@ public sealed class MachineSession(HttpClient http, TokenStore tokens) : IAsyncD
     /// <param name="noJobConfirmed">
     /// Nur bei USB nötig: Der Mensch bestätigt, dass am Touchscreen kein Auftrag läuft.
     /// </param>
-    public CommandResult SetArmed(bool armed, bool noJobConfirmed = false)
+    /// <param name="noToolheadConfirmed">
+    /// Nur nötig, wenn die Maschine keinen Kopf meldet: Der Mensch bestätigt, dass wirklich keiner montiert ist.
+    /// </param>
+    public CommandResult SetArmed(bool armed, bool noJobConfirmed = false, bool noToolheadConfirmed = false)
     {
         lock (_lock)
         {
@@ -229,6 +238,11 @@ public sealed class MachineSession(HttpClient http, TokenStore tokens) : IAsyncD
                 return new(false, "Freigabe erst möglich, wenn die Maschine verbunden ist.");
             if (armed && _mode == "usb" && !noJobConfirmed)
                 return new(false, "Über USB erst bestätigen, dass am Touchscreen kein Auftrag läuft.");
+            bool noToolhead = _lastRealState?.Toolhead == Toolhead.None;
+            if (armed && noToolhead && !noToolheadConfirmed)
+                return new(false, "Kein Werkzeugkopf gemeldet. Erst bestätigen, dass wirklich keiner montiert ist.");
+            _profile = _profile with { NoToolheadConfirmed = armed && noToolhead };
+            RebuildGuard();
             _armed = armed;
             if (armed)
             {
@@ -343,6 +357,9 @@ public sealed class MachineSession(HttpClient http, TokenStore tokens) : IAsyncD
                 if (state.OriginOffset != Position.Origin)
                     warnings.Add("An der Maschine ist ein Arbeitsnullpunkt gesetzt. Vor weiten Fahrten klären, " +
                                  "ob die gemeldete Position Arbeits- oder Maschinenkoordinaten sind.");
+                if (state.Toolhead == Toolhead.None)
+                    warnings.Add("Kein Werkzeugkopf gemeldet. Die App kennt die Länge des Stifts nicht: " +
+                                 "Z-Untergrenze erst senken, wenn der Abstand zum Bett gemessen ist.");
                 if (_guard.CheckToolhead(state) is { } changed)
                     warnings.Add(changed.Reason);
                 // Während eines eigenen Befehls ist "läuft" normal.
@@ -564,6 +581,11 @@ public sealed class MachineSession(HttpClient http, TokenStore tokens) : IAsyncD
         // Nicht mehr referenziert oder Nullpunkt verstellt: der Bezugspunkt gilt nicht mehr.
         if (!state.IsHomed || state.OriginOffset != Position.Origin)
             profile = profile with { HomeReference = null };
+        if (state.Toolhead != Toolhead.None)
+            profile = profile with { NoToolheadConfirmed = false };
+        else if (previous?.Toolhead != Toolhead.None)
+            // Kopf gerade abgenommen: Untergrenze anheben, bis der Mensch sie bewusst senkt.
+            profile = profile with { MinZMm = Math.Max(profile.MinZMm, DefaultNoToolheadMinZ) };
         if (profile != _profile)
         {
             _profile = profile;

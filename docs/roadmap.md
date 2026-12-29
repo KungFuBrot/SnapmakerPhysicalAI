@@ -1,6 +1,6 @@
 # Roadmap
 
-As of 2026-11-16. Five phases, each delivers something that is useful on its own. The target is a Snapmaker 2.0 A350T.
+As of 2026-12-29. Five phases, each delivers something that is useful on its own. The target is a Snapmaker 2.0 A350T.
 
 | Phase | Result | Status |
 |---|---|---|
@@ -21,9 +21,16 @@ Details and work packages: [phase-1.md](phase-1.md).
 
 ## Phase 2: drawing bot with a fixed procedure
 
-- Design and print a pen holder (see the ideas below).
+- Design and print a pen holder: a head of its own on a spare Quick Swap plate, the dual extruder comes off. Pen about 14 mm thick, no bought spring.
+- Move without a tool head over USB: built, tests pass, untested on the device (rules in [SPEC.md](SPEC.md#safety-rules)). According to the firmware source `G28` works without a head. Open: what the machine reports over Wi-Fi without a head.
 - New tool type `Pen` with the commands `PenUp` and `PenDown` (Z heights instead of laser power).
-- Paper calibration: move to the corners of the sheet, measure the height of the pen tip on the paper.
+- Calibration in the app, before the first line:
+  - The firmware switches its bed levelling on only with a print head (`G28.cpp`), so the pen head gets no compensation from it.
+  - Height: lower the pen in small steps until it touches the paper, at the four corners and the middle of the sheet. The app fits a plane through the points and draws relative to it.
+  - Reject the calibration if the points do not fit a plane, or if the difference is larger than the free travel of the pen.
+  - Position: draw a small cross and measure it, that gives the offset of the pen tip in X and Y.
+  - The lower Z limit then follows the measured plane instead of a fixed value. Also a safety rule, so only with the owner's yes.
+  - Measure again after every change of pen, paper or plate. One point is enough for a new pen.
 - Turn a picture into lines (outlines, hatching), or directly SVG → paths → list of commands.
 - Sort the paths, so that empty moves stay short.
 - Every job first runs completely in the emulation and shows the expected picture there.
@@ -32,7 +39,11 @@ Details and work packages: [phase-1.md](phase-1.md).
 ## Phase 3: pen changer
 
 - Feasibility first: the Snapmaker has no tool changer, so it has to work with axis movements alone.
-- Idea: a pen magazine at the edge of the bed, a holder with a magnet or clamp, stripping and picking up by moving.
+- Idea: every pen stays in its own cartridge with the same outside shape. The machine changes cartridges, never bare pens, so pens of different thickness do not matter.
+- A gauge sets the tip of each pen to the same depth in its cartridge. Then a change needs no new height calibration, or only one check point.
+- A magazine at the edge of the bed holds the cartridges. Picking up and putting down works by moving alone: magnets or a latch hold the cartridge, a fork in the magazine pulls it off.
+- Steps: change by hand first, then one slot, then several. Try it empty and slowly before a pen is in it.
+- After each change, check that the cartridge is really there (first by a human, later by camera or switch).
 - Command `ChangePen(slot)`. The emulation knows the slots and forbidden zones.
 - Pictures with several colours: group the paths by colour.
 
@@ -56,8 +67,7 @@ Details and work packages: [phase-1.md](phase-1.md).
 Nothing here is due today, but it should not get lost.
 
 **Pen holder (phase 2)**
-- A spring-loaded pen evens out the paper and protects pen and bed when Z is too low.
-- Fixed to the front of the tool head, or as an adapter on the quick-change plate, without changing the head.
+- A pen that can give way upwards (own weight, rubber band or spring) evens out the paper and protects pen and bed when Z is too low.
 - Parametric design (pen diameter), so that different pens fit.
 - Paper support: a plate with clamps or magnets on the bed, with a fixed edge as zero.
 

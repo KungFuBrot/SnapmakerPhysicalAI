@@ -89,9 +89,18 @@
                     </label>
                 </div>
             }
+            @if (NoToolhead && !Armed)
+            {
+                <div class="row">
+                    <label class="switch">
+                        <input type="checkbox" id="no-toolhead" @bind="_noToolhead">
+                        <span>Es ist wirklich kein Werkzeugkopf montiert, höchstens der Stifthalter</span>
+                    </label>
+                </div>
+            }
             <div class="row">
                 <label class="switch">
-                    <input type="checkbox" id="armed" checked="@Armed" disabled="@(!Connected)" @onchange="SetArmed">
+                    <input type="checkbox" id="armed" @key="_refusedArming" checked="@Armed" disabled="@(!Connected)" @onchange="SetArmed">
                     <span>Bewegung freigeben</span>
                 </label>
                 <button id="stop" class="stop" @onclick="Stop">STOPP</button>
@@ -188,6 +197,8 @@
     private string _port = "";
     private IReadOnlyList<string> _ports = [];
     private bool _noJob;
+    private bool _noToolhead;
+    private int _refusedArming;
     private string? _searchNote;
     private bool _searching;
     private IReadOnlyList<DiscoveredMachine> _found = [];
@@ -202,6 +213,7 @@
     private bool RealDevice => _snapshot?.Mode is "snapmaker" or "usb";
     private bool Connected => _snapshot?.Link == "connected";
     private bool Armed => _snapshot?.Armed == true;
+    private bool NoToolhead => State?.Toolhead == "None";
     private bool Homed => State?.Homed == true;
     private bool CanMove => Connected && Armed && _snapshot?.Busy == false;
     private bool CanJog => CanMove && Homed;
@@ -241,6 +253,7 @@
         null => "–",
         "Printer3D" => "Druckkopf",
         "Cnc" => "Fräse",
+        "None" => "kein Kopf",
         var other => other,
     };
 
@@ -337,7 +350,7 @@
 
     private Task ConnectUsbAsync()
     {
-        _noJob = false;
+        _noJob = _noToolhead = false;
         return RunAsync(() => Session.ConnectUsbAsync(_port));
     }
 
@@ -379,9 +392,13 @@
 
     private void SetArmed(ChangeEventArgs e)
     {
-        Show(Session.SetArmed(e.Value is true, _noJob));
-        // Die Bestätigung gilt nur für diese eine Freigabe.
-        _noJob = false;
+        var result = Session.SetArmed(e.Value is true, _noJob, _noToolhead);
+        Show(result);
+        // Abgelehnt: Das Häkchen neu aufbauen, sonst bleibt es im Browser gesetzt und täuscht eine Freigabe vor.
+        if (!result.Ok)
+            _refusedArming++;
+        // Die Bestätigungen gelten nur für diese eine Freigabe.
+        _noJob = _noToolhead = false;
     }
 
     private void Stop()
