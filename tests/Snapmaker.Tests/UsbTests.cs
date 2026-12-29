@@ -200,6 +200,7 @@ public class UsbTests
     [Theory]
     [InlineData("NO", "3DP")]
     [InlineData("YES", "UNKNOWN")]
+    [InlineData("YES", "NEUER KOPF")]
     public async Task Nicht_referenziert_oder_unbekannter_Kopf_bewegt_nichts(string homed, string head)
     {
         var serial = new FakeSerial { Homed = homed, Head = head };
@@ -212,8 +213,82 @@ public class UsbTests
             Assert.DoesNotContain(serial.Sent, c => c.StartsWith('G'));
     }
 
+    [Fact]
+    public async Task Ohne_Kopf_braucht_jede_Freigabe_die_Bestaetigung_und_ein_eigenes_Home()
+    {
+        var serial = new FakeSerial { Head = "UNKNOWN" };
+        await using var session = Session(serial);
+        await session.ConnectUsbAsync("COM9");
+
+        var refused = session.SetArmed(true, noJobConfirmed: true);
+        Assert.False(refused.Ok);
+        Assert.Contains("Kein Werkzeugkopf", refused.Message);
+        Assert.False((await session.HomeAsync()).Ok);
+
+        Assert.True(session.SetArmed(true, noJobConfirmed: true, noToolheadConfirmed: true).Ok);
+        // Die Maschine meldet sich als referenziert, aber die App hat Home nicht selbst gefahren.
+        var early = await session.JogAsync(0, 0, 1, 600);
+        Assert.False(early.Ok);
+        Assert.Contains("Home", early.Message);
+
+        var home = await session.HomeAsync();
+        Assert.True(home.Ok, home.Message);
+        var moved = await session.JogAsync(0, 0, -1, 600);
+        Assert.True(moved.Ok, moved.Message);
+
+        session.Stop();
+        Assert.False(session.SetArmed(true, noJobConfirmed: true).Ok);
+    }
+
+    [Fact]
+    public async Task Ohne_Kopf_gilt_eine_hoehere_Z_Untergrenze_bis_sie_bewusst_gesenkt_wird()
+    {
+        var serial = new FakeSerial { Head = "UNKNOWN", Home = (-32, 308, 270) };
+        await using var session = Session(serial);
+        await session.ConnectUsbAsync("COM9");
+        Assert.Equal(MachineSession.DefaultNoToolheadMinZ, (await session.GetSnapshotAsync()).Limits.MinZ);
+        session.SetArmed(true, noJobConfirmed: true, noToolheadConfirmed: true);
+        Assert.True((await session.HomeAsync()).Ok);
+
+        var denied = await session.GotoAsync(-32, 308, 99, 3000);
+        Assert.False(denied.Ok);
+        Assert.Contains("Z-Untergrenze", denied.Message);
+
+        Assert.True(session.SetMinZ(60).Ok);
+        // Mehrere Abfragen später gilt der bewusst gesetzte Wert noch.
+        await Task.Delay(100);
+        Assert.Equal(60, (await session.GetSnapshotAsync()).Limits.MinZ);
+    }
+
+    [Fact]
+    public async Task Abgenommener_Kopf_sperrt_und_hebt_die_Z_Untergrenze_an()
+    {
+        var serial = new FakeSerial { Dual = true };
+        await using var session = Session(serial);
+        await session.ConnectUsbAsync("COM9");
+        session.SetArmed(true, noJobConfirmed: true);
+        Assert.True((await session.HomeAsync()).Ok);
+
+        (serial.Head, serial.Dual) = ("UNKNOWN", false);
+        var snapshot = await WaitForLockAsync(session);
+        Assert.False(snapshot.Armed);
+        Assert.Equal(MachineSession.DefaultNoToolheadMinZ, snapshot.Limits.MinZ);
+
+        session.SetArmed(true, noJobConfirmed: true, noToolheadConfirmed: true);
+        var denied = await session.JogAsync(0, 0, -1, 600);
+        Assert.False(denied.Ok);
+        Assert.Contains("gewechselt", denied.Message);
+        Assert.True((await session.HomeAsync()).Ok);
+        Assert.True((await session.JogAsync(0, 0, -1, 600)).Ok);
+
+        // Taucht wieder ein Kopf auf, ist die Bestätigung hinfällig.
+        (serial.Head, serial.Dual) = ("3DP", true);
+        Assert.False((await WaitForLockAsync(session)).Armed);
+    }
+
     [Theory]
     [InlineData("3DP", "", Toolhead.Printer3D, "Druckkopf")]
+    [InlineData("UNKNOWN", "", Toolhead.None, HeadTypes.NoHead)]
     [InlineData("3DP", "echo:Hotend offsets: 0.00", Toolhead.Printer3D, "Dual-Extruder")]
     [InlineData("LASER", "", Toolhead.Laser, "Laser 1,6 W")]
     [InlineData("10W LASER", "", Toolhead.Laser, "Laser 10 W")]

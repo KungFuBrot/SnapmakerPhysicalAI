@@ -83,6 +83,26 @@ public class SafetyGuardTests
     }
 
     [Theory]
+    [InlineData(false, true, false, false)]
+    [InlineData(true, false, true, false)] // ohne Home aus der App nur die Referenzfahrt selbst
+    [InlineData(true, true, true, true)]
+    public void Ohne_Werkzeugkopf_nur_mit_Bestaetigung_und_eigenem_Home(
+        bool confirmed, bool homedByApp, bool homeAllowed, bool moveAllowed)
+    {
+        var guard = new SafetyGuard(MachineProfile.SnapmakerA350T with
+        {
+            NoToolheadConfirmed = confirmed,
+            HomeReference = homedByApp ? new Position(-19, 346, 334) : null,
+        });
+        var state = new MachineState(Toolhead.None, IsHomed: true, new Position(10, 100, 200), 0, EnclosureClosed: true);
+
+        Assert.Equal(homeAllowed, guard.Evaluate(state, new Home()).Allowed);
+        Assert.Equal(moveAllowed, guard.Evaluate(state, new Jog(1, 0, 0, 600)).Allowed);
+        Assert.Equal(moveAllowed, guard.Evaluate(state, new MoveTo(new(20, 100, 200), 600)).Allowed);
+        Assert.False(guard.Evaluate(state, new LaserOn(10)).Allowed);
+    }
+
+    [Theory]
     [InlineData(3000, true)]
     [InlineData(3001, false)]
     public void A350T_faehrt_hoechstens_3000_mm_pro_Minute(double feedrate, bool allowed)

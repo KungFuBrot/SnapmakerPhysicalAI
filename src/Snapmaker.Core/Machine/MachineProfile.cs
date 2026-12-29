@@ -5,6 +5,9 @@ public enum Toolhead
     Printer3D,
     Laser,
     Cnc,
+
+    /// <summary>Die Maschine meldet keinen Kopf, z. B. mit dem gedruckten Stifthalter.</summary>
+    None,
 }
 
 /// <summary>Was die Maschine gerade tut. Bewegt wird nur im Leerlauf.</summary>
@@ -49,6 +52,7 @@ public sealed record MachineProfile(
             [Toolhead.Printer3D] = new(320, 350, 330),
             [Toolhead.Laser] = new(320, 350, 330),
             [Toolhead.Cnc] = new(320, 350, 275),
+            [Toolhead.None] = new(320, 350, 330),
         },
         MaxFeedrateMmPerMin: 3000,
         MaxLaserPowerPercent: 30)
@@ -67,6 +71,12 @@ public sealed record MachineProfile(
     /// Versatz: Meldet die Maschine einen anderen, ist erst wieder eine Referenzfahrt nötig.
     /// </summary>
     public string? HomedToolheadModel { get; init; }
+
+    /// <summary>
+    /// Ein Mensch hat bestätigt, dass wirklich kein Werkzeugkopf montiert ist. Nur dann wird ohne gemeldeten Kopf
+    /// gefahren, denn ein montierter Kopf mit losem Kabel meldet sich genauso.
+    /// </summary>
+    public bool NoToolheadConfirmed { get; init; }
 
     public WorkVolume VolumeFor(Toolhead toolhead) => WorkVolumes[toolhead];
 

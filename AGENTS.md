@@ -33,4 +33,5 @@ C# / .NET 10. A control app (Blazor) and later an AI agent move a Snapmaker 2.0 
 - The interface token never goes into the repository. No other private data either, commit with a GitHub noreply address.
 - User interface and code comments are German, docs are English and short.
 - New ideas go into `docs/roadmap.md` or an issue. When behaviour changes, update `docs/SPEC.md` in the same change.
+- Every pull request says what was tested automatically and ends with a checklist "before merging" for the owner: small steps to tick off, each with the expected result and the German text shown in the app. Device steps start with the safe preparation. If nothing needs testing by hand, say so.
 - Push only after the owner has said yes.

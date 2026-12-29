@@ -176,20 +176,22 @@ public sealed partial class SnapmakerSerialConnection(ISerialLink link) : IDevic
         double Axis(int group) => double.Parse(position.Groups[group].Value, CultureInfo.InvariantCulture);
 
         int? headType = HeadTypes.FromSerial(head, lines);
+        // Nur genau diese Antwort heißt "kein Kopf erkannt". Ein unbekannter Name ist ein fremder Kopf.
+        bool noHead = headType is null && head == "UNKNOWN";
         bool? enclosure = Value("Enclosure online") switch { "On" => true, "Off" => false, _ => null };
 
         return new MachineState(
-            headType is { } type ? HeadTypes.ToolheadOf(type) : Toolhead.Printer3D,
+            headType is { } type ? HeadTypes.ToolheadOf(type) : noHead ? Toolhead.None : Toolhead.Printer3D,
             IsHomed: homed == "YES",
             Position: new Position(Axis(1), Axis(2), Axis(3)),
             LaserPowerPercent: Value("Current Status") == "ON" ? Number("Current Power", 100) : 0,
             // Ohne eindeutige Meldung gilt die Tür als offen, damit der Laser gesperrt bleibt.
             EnclosureClosed: enclosure == true && Value("Enclosure door") == "Closed")
         {
-            ToolheadModel = HeadTypes.ModelOf(headType),
+            ToolheadModel = noHead ? HeadTypes.NoHead : HeadTypes.ModelOf(headType),
             EnclosurePresent = enclosure,
-            // Unbekannter Kopf: nichts bewegen.
-            Activity = headType is null ? MachineActivity.Unknown : MachineActivity.Idle,
+            // Unbekannter Kopf: nichts bewegen. Ganz ohne Kopf entscheidet der SafetyGuard.
+            Activity = headType is null && !noHead ? MachineActivity.Unknown : MachineActivity.Idle,
             OriginOffset = new Position(
                 Number("Origin offset X", 0), Number("Origin offset Y", 0), Number("Origin offset Z", 0)),
         };
