@@ -341,4 +341,88 @@ public class MachineSessionTests : IDisposable
         Assert.False(snapshot.State!.Homed);
         Assert.False((await session.JogAsync(1, 0, 0, 1500)).Ok);
     }
+
+    /// <summary>Emulation im Zeitraffer, referenziert, mit einer laufenden Fahrt über 300 mm nach dem ersten Teilstück.</summary>
+    private async Task<(MachineSession Session, Task<CommandResult> Travel)> TravellingEmulatorAsync()
+    {
+        var session = new MachineSession(new FakeSnapmaker().CreateClient(), new TokenStore(_tokenFile)) { EmulatorSpeed = 5 };
+        await session.ConnectEmulatorAsync();
+        var home = await session.HomeAsync();
+        Assert.True(home.Ok, home.Message);
+
+        var travel = session.GotoAsync(300, 100, 200, 3000);
+        for (int i = 0; i < 500 && await StepsAsync(session) == 0; i++)
+            await Task.Delay(10);
+        Assert.Equal(1, await StepsAsync(session));
+        return (session, travel);
+    }
+
+    private static async Task<int> StepsAsync(MachineSession session) =>
+        (await session.GetSnapshotAsync()).Log.Count(l => l.Text.StartsWith("Schritt"));
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // gleich wieder freigegeben: Die alte Fahrt darf trotzdem nicht weiterlaufen.
+    public async Task Withdrawn_approval_ends_a_running_goto(bool rearmAtOnce)
+    {
+        var (session, travel) = await TravellingEmulatorAsync();
+        await using var _ = session;
+
+        Assert.True(session.SetArmed(false).Ok);
+        if (rearmAtOnce)
+            Assert.True(session.SetArmed(true).Ok);
+        var result = await travel;
+
+        Assert.False(result.Ok, result.Message);
+        // Höchstens das Teilstück, das beim Entzug schon lief, wird noch fertig.
+        Assert.InRange(await StepsAsync(session), 1, 2);
+        var halted = (await session.GetSnapshotAsync()).State!;
+        await Task.Delay(300);
+        Assert.Equal(halted, (await session.GetSnapshotAsync()).State);
+
+        Assert.Equal(rearmAtOnce, (await session.GetSnapshotAsync()).Armed);
+        if (!rearmAtOnce)
+            Assert.False((await session.GotoAsync(300, 100, 200, 3000)).Ok);
+
+        // Eine neue Freigabe wirkt wieder normal.
+        Assert.True(session.SetArmed(true).Ok);
+        var again = await session.GotoAsync(300, 100, 200, 3000);
+        Assert.True(again.Ok, again.Message);
+        Assert.Equal(300, (await session.GetSnapshotAsync()).State!.X!.Value, 1);
+    }
+
+    [Fact]
+    public async Task Lost_connection_ends_a_running_goto_even_if_the_machine_comes_back()
+    {
+        var (session, fake) = await ConnectedAsync(new FakeSnapmaker { Homed = true });
+        await using var _ = session;
+        session.SetArmed(true);
+        var held = new TaskCompletionSource();
+        fake.MovesHeldUntil = held.Task;
+
+        // Der Fahrbefehl wartet auf seine Antwort, nur die Überwachung bemerkt den Ausfall.
+        var travel = session.GotoAsync(300, 20, 100, 3000);
+        for (int i = 0; i < 100 && MovesSent() == 0; i++)
+            await Task.Delay(10);
+        fake.GarbledStatus = "[]";
+        await WaitForLinkAsync(session, "lost");
+        fake.GarbledStatus = null;
+        await WaitForLinkAsync(session, "connected");
+        held.SetResult();
+        var result = await travel;
+
+        Assert.False(result.Ok, result.Message);
+        Assert.False((await session.GetSnapshotAsync()).Armed);
+        Assert.Equal(1, MovesSent());
+
+        Assert.True(session.SetArmed(true).Ok);
+        var again = await session.GotoAsync(100, 20, 100, 3000);
+        Assert.True(again.Ok, again.Message);
+
+        int MovesSent()
+        {
+            lock (fake.Requests)
+                return fake.ReceivedCode.Count(c => c.StartsWith("G1"));
+        }
+    }
 }

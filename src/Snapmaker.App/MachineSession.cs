@@ -100,6 +100,9 @@ public sealed class MachineSession(HttpClient http, TokenStore tokens) : IAsyncD
     /// <summary>Zusätzliche Wartezeit über die rechnerische Fahrzeit hinaus.</summary>
     public TimeSpan MoveGrace { get; set; } = TimeSpan.FromSeconds(5);
 
+    /// <summary>Zeitraffer der Emulation. Tests erhöhen ihn.</summary>
+    public double EmulatorSpeed { get; set; } = 1;
+
     /// <summary>Öffnet den seriellen Anschluss. Tests setzen eine nachgebaute Gegenstelle ein.</summary>
     public Func<string, ISerialLink> OpenSerial { get; set; } = port => new SerialPortLink(port);
 
@@ -109,7 +112,7 @@ public sealed class MachineSession(HttpClient http, TokenStore tokens) : IAsyncD
         lock (_lock)
         {
             _profile = _profile with { MinZMm = 0 };
-            var emulator = new EmulatedMachine(_profile);
+            var emulator = new EmulatedMachine(_profile, speedFactor: EmulatorSpeed);
             Attach(emulator, "emulator", host: null);
             _link = "connected";
             _armed = true;
@@ -198,7 +201,7 @@ public sealed class MachineSession(HttpClient http, TokenStore tokens) : IAsyncD
             _mode = "none";
             _link = "disconnected";
             _host = null;
-            _armed = false;
+            Disarm();
             _alert = null;
             _profile = _profile with { HomeReference = null, HomedToolheadModel = null, NoToolheadConfirmed = false };
             if (!wasConnected)
@@ -243,13 +246,18 @@ public sealed class MachineSession(HttpClient http, TokenStore tokens) : IAsyncD
                 return new(false, "Kein Werkzeugkopf gemeldet. Erst bestätigen, dass wirklich keiner montiert ist.");
             _profile = _profile with { NoToolheadConfirmed = armed && noToolhead };
             RebuildGuard();
-            _armed = armed;
             if (armed)
             {
+                _armed = true;
                 _alert = null;
-                // Ein früherer Stopp darf neue Befehle nicht sofort wieder abbrechen.
+                // Ein früherer Entzug darf neue Befehle nicht sofort wieder abbrechen.
+                // Ein noch laufender Befehl behält sein altes, abgebrochenes Token.
                 if (_stop.IsCancellationRequested)
                     _stop = new CancellationTokenSource();
+            }
+            else
+            {
+                Disarm();
             }
         }
         Log(armed ? "warn" : "info", armed ? "Bewegung freigegeben." : "Bewegung gesperrt.");
@@ -274,12 +282,19 @@ public sealed class MachineSession(HttpClient http, TokenStore tokens) : IAsyncD
     public void Stop(bool log = true)
     {
         lock (_lock)
-        {
-            _armed = false;
-            _stop.Cancel();
-        }
+            Disarm();
         if (log)
             Log("warn", "STOPP. Bewegung gesperrt.");
+    }
+
+    /// <summary>
+    /// Der einzige Weg, eine Freigabe zu entziehen: sperrt und bricht den laufenden Befehl ab,
+    /// damit kein weiteres Teilstück folgt. Nur unter <see cref="_lock"/>.
+    /// </summary>
+    private void Disarm()
+    {
+        _armed = false;
+        _stop.Cancel();
     }
 
     public Task<CommandResult> HomeAsync() => RunAsync(async (machine, ct) =>
@@ -303,7 +318,7 @@ public sealed class MachineSession(HttpClient http, TokenStore tokens) : IAsyncD
     public Task<CommandResult> JogAsync(double dx, double dy, double dz, double feedrate) =>
         RunAsync((machine, ct) => StepAsync(machine, new Jog(dx, dy, dz, feedrate), ct));
 
-    /// <summary>Fährt in Teilstücken von höchstens einer Schrittweite; zwischen den Stücken greift der Stopp.</summary>
+    /// <summary>Fährt in Teilstücken von höchstens einer Schrittweite; zwischen den Stücken greift jeder Entzug der Freigabe.</summary>
     public Task<CommandResult> GotoAsync(double x, double y, double z, double feedrate) => RunAsync(async (machine, ct) =>
     {
         var target = new Position(x, y, z);
@@ -520,7 +535,6 @@ public sealed class MachineSession(HttpClient http, TokenStore tokens) : IAsyncD
                 }
                 if (real is SnapmakerSerialConnection usb && usb.TakeExternalMovement())
                 {
-                    Stop(log: false);
                     LockOut("Die Maschine hat sich ohne Befehl der App bewegt. Bewegung gesperrt, am Touchscreen prüfen.");
                 }
                 if (justConfirmed && real is SnapmakerHttpConnection)
@@ -539,7 +553,7 @@ public sealed class MachineSession(HttpClient http, TokenStore tokens) : IAsyncD
                     lock (_lock)
                     {
                         _link = "lost";
-                        _armed = false;
+                        Disarm();
                     }
                     Log("error", $"Verbindung verloren: {ex.Message}");
                 }
@@ -620,8 +634,8 @@ public sealed class MachineSession(HttpClient http, TokenStore tokens) : IAsyncD
     {
         lock (_lock)
         {
-            _armed = false;
             _alert = message;
+            Disarm();
         }
         Log("error", message);
         return new(false, message);

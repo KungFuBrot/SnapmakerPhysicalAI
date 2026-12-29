@@ -28,6 +28,9 @@ public sealed partial class FakeSnapmaker : HttpMessageHandler
     /// <summary>Maschine nimmt Fahrbefehle an, bewegt sich aber nicht (falsche Koordinatenannahme o. Ä.).</summary>
     public bool IgnoreMoves { get; set; }
 
+    /// <summary>Solange diese Aufgabe offen ist, bleibt die Antwort auf Fahrbefehle aus (Maschine fährt noch).</summary>
+    public Task MovesHeldUntil { get; set; } = Task.CompletedTask;
+
     /// <summary>Statt des Zustands kommt dieser Text, z. B. eine abgeschnittene Antwort.</summary>
     public string? GarbledStatus { get; set; }
 
@@ -43,11 +46,15 @@ public sealed partial class FakeSnapmaker : HttpMessageHandler
         var query = HttpUtility.ParseQueryString(request.RequestUri.Query);
 
         // Zustandsabfrage und Befehle kommen gleichzeitig aus verschiedenen Threads.
+        HttpResponseMessage response;
         lock (Requests)
         {
             Requests.Add($"{request.Method} {request.RequestUri.Authority}{path}");
-            return Handle(path, form, query);
+            response = Handle(path, form, query);
         }
+        if (form["code"]?.StartsWith("G1") == true)
+            await MovesHeldUntil.WaitAsync(ct);
+        return response;
     }
 
     private HttpResponseMessage Handle(
