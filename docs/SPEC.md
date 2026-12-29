@@ -30,6 +30,7 @@ They are the same for emulation and device.
 | Small steps | At most 50 mm per step and 3000 mm/min |
 | One at a time | The next command is sent only once the machine reports the target position |
 | Target and actual | If the reported position differs from the target, the app locks movement again |
+| Withdrawn approval | However approval is lost (checkbox, stop, target and actual differ, connection lost, tool head changed, movement from outside), the running command is aborted: at most the current step is finished, no further one follows. A new approval does not resume it |
 | Stop | Locks immediately and discards everything queued. The real emergency stop is the switch on the device |
 | Firmware as second line | Its end stops stay active, the app never turns them off |
 | Laser | Only with the laser head, with the enclosure closed and below a power limit |
